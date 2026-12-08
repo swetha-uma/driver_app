@@ -1,7 +1,6 @@
 ﻿import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 
 import AppText from '../../../components/common/AppText';
 import {
@@ -10,6 +9,7 @@ import {
   fetchTeacherNotificationInbox,
 } from '../api/teacherApi';
 import { formatLateDuration } from '../utils/formatLateDuration';
+import { submitDeadlineLine } from '../utils/submitDeadlineLine';
 import { colors } from '../../../theme/colors';
 import { radii, shadows } from '../../../theme/theme';
 import { spacing } from '../../../theme/spacing';
@@ -89,7 +89,7 @@ function lateSubtitle(late) {
 function inboxFilter(type) {
   const t = String(type || '').toUpperCase();
   if (t === 'PAYROLL_LOP') return 'payroll';
-  if (t === 'LATE_STATUS') return 'late';
+  if (t === 'LATE_STATUS' || t === 'LATE_REASON') return 'late';
   if (t === 'LEAVE_STATUS') return 'request';
   return 'payroll';
 }
@@ -145,14 +145,27 @@ function buildNoticeItems(leaveRequests, lateNotices, inboxRows) {
       status: inboxStatus(row),
       date: (row.createdAt || '').slice(0, 10),
       sortAt: row.createdAt || row.readAt || '',
-      openLate: false,
       inboxType: type,
+      notificationId: row.notificationId,
+      // Why: only types that actually need an ack (reject/cancel/late-pending) show
+      // Mark as read / Remind me later — an approve/info push never needs one, no matter
+      // how long it stays unread.
+      actionRequired: Boolean(row.actionRequired)
+        && !['READ', 'STOPPED'].includes(String(row.status || '').toUpperCase()),
+      attendanceDate: row.attendanceDate || null,
+      openLate: type === 'LATE_REASON' && Boolean(row.actionRequired),
+      deadlineLine: type === 'LATE_REASON' ? submitDeadlineLine(row.submitDeadline) : '',
     });
   });
 
   // Why: Notice lists every late day in the validity window (not Home today-only)
   (lateNotices || []).forEach((late) => {
     if (!late?.attendanceDate) return;
+    const hasInboxLate = (inboxRows || []).some((row) =>
+      String(row?.type || '').toUpperCase() === 'LATE_REASON'
+      && row.attendanceDate === late.attendanceDate,
+    );
+    if (hasInboxLate) return;
     const pending = Boolean(late.pending);
     items.push({
       id: `late-${pending ? 'pending' : 'done'}-${late.attendanceDate}`,
@@ -168,6 +181,7 @@ function buildNoticeItems(leaveRequests, lateNotices, inboxRows) {
       sortAt: late.attendanceDate,
       openLate: pending,
       attendanceDate: late.attendanceDate,
+      deadlineLine: pending ? submitDeadlineLine(late.submitDeadline) : '',
     });
   });
 
@@ -199,17 +213,57 @@ function buildNoticeItems(leaveRequests, lateNotices, inboxRows) {
   return items;
 }
 
+function noticeIcon(item, action) {
+  if (action) return 'time';
+  if (item.filter === 'payroll' || item.kind === 'inbox') return 'cash-outline';
+  if (item.filter === 'late') return 'time';
+  if (item.filter === 'approved') return 'checkmark-circle';
+  if (item.filter === 'rejected') return 'close-circle';
+  if (item.filter === 'cancelled') return 'ban';
+  return 'document-text';
+}
+
+/** One notice row — plain for "Recent", amber-tagged for "Needs your action". */
+function NoticeRow({ item, action, onPress }) {
+  const tone = STATUS_TONE[item.status] || STATUS_TONE.INFO;
+  const iconBg = action ? colors.warningBg : tone.bg;
+  const iconColor = action ? colors.warningText : tone.text;
+  return (
+    <Pressable style={[styles.card, action && styles.cardAction]} onPress={onPress}>
+      {action ? (
+        <View style={styles.actionTag}>
+          <AppText variant="caption" style={styles.actionTagText}>Action required</AppText>
+        </View>
+      ) : null}
+      <View style={styles.cardRow}>
+        <View style={[styles.cardIcon, { backgroundColor: iconBg }]}>
+          <Ionicons name={noticeIcon(item, action)} size={22} color={iconColor} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <AppText variant="body" style={styles.noticeTitle}>
+            {item.title}
+          </AppText>
+          <AppText variant="caption" color={colors.textSecondary}>
+            {item.subtitle}
+          </AppText>
+          {action && item.deadlineLine ? (
+            <AppText variant="caption" color={colors.warningText}>
+              {item.deadlineLine}
+            </AppText>
+          ) : null}
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+      </View>
+    </Pressable>
+  );
+}
+
 /** Parent Notices-style detail for one leave/late item. */
 function LeaveMessageDetail({ item, staffName, designation, onBack, onOpenLate }) {
   const tone = STATUS_TONE[item.status] || STATUS_TONE.PENDING;
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.detailContent} showsVerticalScrollIndicator={false}>
-      <LinearGradient
-        colors={[colors.heroTop, colors.primary]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={styles.header}
-      >
+      <View style={styles.header}>
         <View style={styles.headerTop}>
           <Pressable onPress={onBack} style={styles.backWhite}>
             <Ionicons name="arrow-back" size={20} color={colors.white} />
@@ -234,7 +288,7 @@ function LeaveMessageDetail({ item, staffName, designation, onBack, onOpenLate }
             </AppText>
           </View>
         </View>
-      </LinearGradient>
+      </View>
 
       <View style={styles.detailCard}>
         <View style={[styles.statusBadge, { backgroundColor: tone.bg }]}>
@@ -261,6 +315,11 @@ function LeaveMessageDetail({ item, staffName, designation, onBack, onOpenLate }
               || (item.openLate ? 'Tap below to submit your late reason.' : 'No description added.')}
           </AppText>
         </View>
+        {item.openLate && item.deadlineLine ? (
+          <AppText variant="caption" color={colors.warningText} style={{ marginTop: spacing.xs }}>
+            {item.deadlineLine}
+          </AppText>
+        ) : null}
         {item.openLate ? (
           <Pressable style={styles.lateCta} onPress={onOpenLate}>
             <AppText variant="button" color={colors.white}>
@@ -274,7 +333,7 @@ function LeaveMessageDetail({ item, staffName, designation, onBack, onOpenLate }
 }
 
 /** Notice hub — live leave requests + late reason for this staff only. */
-export default function MyLeavesScreen({ teacherToken, staffName, designation, navigation }) {
+export default function MyLeavesScreen({ teacherToken, staffName, designation, navigation, onUnreadCountChange }) {
   const [filter, setFilter] = useState('all');
   const [selected, setSelected] = useState(null);
   const [items, setItems] = useState([]);
@@ -293,8 +352,11 @@ export default function MyLeavesScreen({ teacherToken, staffName, designation, n
       const [leaves, lates, inbox] = await Promise.all([
         fetchTeacherLeaveRequests(teacherToken).catch(() => []),
         fetchTeacherLateNotices(teacherToken).catch(() => []),
-        fetchTeacherNotificationInbox(teacherToken).catch(() => []),
+        fetchTeacherNotificationInbox(teacherToken),
       ]);
+      onUnreadCountChange?.((Array.isArray(inbox) ? inbox : []).filter((row) =>
+        !['READ', 'STOPPED'].includes(String(row?.status || '').toUpperCase()),
+      ).length);
       setItems(
         buildNoticeItems(
           Array.isArray(leaves) ? leaves : [],
@@ -308,9 +370,11 @@ export default function MyLeavesScreen({ teacherToken, staffName, designation, n
     } finally {
       setLoading(false);
     }
-  }, [teacherToken]);
+  }, [onUnreadCountChange, teacherToken]);
 
   useEffect(() => {
+    // Load the notice feed when the Notice tab mounts.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
 
@@ -318,6 +382,28 @@ export default function MyLeavesScreen({ teacherToken, staffName, designation, n
     if (filter === 'all') return items;
     return items.filter((item) => item.filter === filter);
   }, [filter, items]);
+
+  const actionRows = useMemo(
+    () => rows.filter((item) => item.openLate || item.actionRequired),
+    [rows],
+  );
+  const recentRows = useMemo(
+    () => rows.filter((item) => !(item.openLate || item.actionRequired)),
+    [rows],
+  );
+
+  function handlePress(item) {
+    if (item.openLate) {
+      navigation.navigate('LateReason', { attendanceDate: item.attendanceDate });
+      return;
+    }
+    if (item.kind === 'leave' && item.leaveId) {
+      navigation.navigate('LeaveDetail', { id: item.leaveId });
+      return;
+    }
+    // Why: inbox (PAYROLL_LOP) + late submitted open detail anytime
+    setSelected(item);
+  }
 
   if (selected) {
     return (
@@ -337,12 +423,7 @@ export default function MyLeavesScreen({ teacherToken, staffName, designation, n
 
   return (
     <View style={styles.screen}>
-      <LinearGradient
-        colors={[colors.heroTop, colors.primary]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={styles.header}
-      >
+      <View style={styles.header}>
         <View style={styles.headerTop}>
           <Ionicons name="notifications-outline" size={28} color={colors.white} />
           <AppText variant="heading" color={colors.white} style={{ flex: 1 }}>
@@ -364,7 +445,7 @@ export default function MyLeavesScreen({ teacherToken, staffName, designation, n
             </AppText>
           </View>
         </View>
-      </LinearGradient>
+      </View>
 
       <View style={styles.filterWrap}>
         <ScrollView
@@ -408,53 +489,28 @@ export default function MyLeavesScreen({ teacherToken, staffName, designation, n
               {error}
             </AppText>
           ) : null}
-          {rows.map((item) => (
-            <Pressable
-              key={item.id}
-              style={styles.card}
-              onPress={() => {
-                if (item.openLate) {
-                  navigation.navigate('LateReason', { attendanceDate: item.attendanceDate });
-                  return;
-                }
-                if (item.kind === 'leave' && item.leaveId) {
-                  navigation.navigate('LeaveDetail', { id: item.leaveId });
-                  return;
-                }
-                // Why: inbox (PAYROLL_LOP) + late submitted open detail anytime
-                setSelected(item);
-              }}
-            >
-              <View style={styles.cardIcon}>
-                <Ionicons
-                  name={
-                    item.filter === 'payroll' || item.kind === 'inbox'
-                      ? 'cash-outline'
-                      : item.filter === 'late'
-                        ? 'time'
-                        : item.filter === 'approved'
-                          ? 'checkmark-circle'
-                          : item.filter === 'rejected'
-                            ? 'close-circle'
-                            : item.filter === 'cancelled'
-                              ? 'ban'
-                              : 'document-text'
-                  }
-                  size={22}
-                  color={colors.primary}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <AppText variant="body" style={styles.noticeTitle}>
-                  {item.title}
-                </AppText>
-                <AppText variant="caption" color={colors.textSecondary}>
-                  {item.subtitle}
-                </AppText>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
-            </Pressable>
-          ))}
+          {actionRows.length > 0 ? (
+            <>
+              <AppText variant="caption" style={styles.sectionHeading}>
+                Needs your action
+              </AppText>
+              {actionRows.map((item) => (
+                <NoticeRow key={item.id} item={item} action onPress={() => handlePress(item)} />
+              ))}
+            </>
+          ) : null}
+
+          {recentRows.length > 0 ? (
+            <>
+              <AppText variant="caption" style={styles.sectionHeading}>
+                Recent
+              </AppText>
+              {recentRows.map((item) => (
+                <NoticeRow key={item.id} item={item} action={false} onPress={() => handlePress(item)} />
+              ))}
+            </>
+          ) : null}
+
           {!rows.length && !error ? (
             <AppText
               variant="body"
@@ -478,7 +534,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
     padding: spacing.md,
     borderRadius: radii.xl,
-    overflow: 'hidden',
+    backgroundColor: colors.primary,
     ...shadows.hero,
   },
   headerTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
@@ -530,17 +586,36 @@ const styles = StyleSheet.create({
     borderColor: colors.primary,
   },
   filterText: { fontWeight: '600' },
-  list: { padding: spacing.md, gap: spacing.md, paddingBottom: spacing.xl },
+  list: { padding: spacing.md, gap: spacing.sm, paddingBottom: spacing.xl },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  sectionHeading: {
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    fontSize: 11,
+    color: colors.textSecondary,
+    marginTop: spacing.xs,
+  },
   card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
+    gap: spacing.sm,
     backgroundColor: colors.white,
     borderRadius: radii.xl,
     padding: spacing.md,
     ...shadows.card,
   },
+  cardAction: {
+    borderWidth: 1.5,
+    borderColor: colors.warning,
+  },
+  cardRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  actionTag: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+    borderRadius: radii.pill,
+    backgroundColor: colors.warningBg,
+  },
+  actionTagText: { color: colors.warningText, fontWeight: '700' },
   cardIcon: {
     width: 44,
     height: 44,

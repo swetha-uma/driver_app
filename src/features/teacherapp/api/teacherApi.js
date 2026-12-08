@@ -110,6 +110,19 @@ export function fetchTeacherPendingNotificationAcks(teacherToken) {
   return teacherGet('/api/v1/teacher-app/notifications/pending-ack', teacherToken);
 }
 
+export function fetchTeacherPendingNotificationSummary(teacherToken) {
+  return teacherGet('/api/v1/teacher-app/notifications/summary', teacherToken);
+}
+
+export function markAllTeacherNotificationsRead(teacherToken) {
+  return teacherPostOk('/api/v1/teacher-app/notifications/mark-all-read', teacherToken);
+}
+
+/** Record that the in-app acknowledgement popup was presented. */
+export function markTeacherNotificationPopupShown(teacherToken, notificationId) {
+  return teacherPostOk(`/api/v1/teacher-app/notifications/${notificationId}/shown`, teacherToken);
+}
+
 /** Notice hub history — payroll LOP / late / leave status (kept after Mark as read). */
 export function fetchTeacherNotificationInbox(teacherToken) {
   return teacherGet('/api/v1/teacher-app/notifications/inbox', teacherToken);
@@ -121,11 +134,12 @@ export function markTeacherNotificationRead(teacherToken, notificationId) {
   return teacherPostOk(`/api/v1/teacher-app/notifications/${notificationId}/read`, teacherToken);
 }
 
-/** Snooze notification using teacher_app_device interval. */
-export function remindTeacherNotificationLater(teacherToken, notificationId) {
+/** Snooze one notification for the selected number of minutes. */
+export function remindTeacherNotificationLater(teacherToken, notificationId, minutes) {
   // Why: void API — allow null data envelope
+  const duration = minutes == null ? '' : `?minutes=${encodeURIComponent(minutes)}`;
   return teacherPostOk(
-    `/api/v1/teacher-app/notifications/${notificationId}/remind-later`,
+    `/api/v1/teacher-app/notifications/${notificationId}/remind-later${duration}`,
     teacherToken,
   );
 }

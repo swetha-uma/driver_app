@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import AppText from '../../../components/common/AppText';
 import OwnerHeader from '../components/OwnerHeader';
-import ApprovalCard from '../components/ApprovalCard';
+import RequestCard from '../components/RequestCard';
 import ApprovalDetail from '../components/ApprovalDetail';
 import EmptyState from '../components/EmptyState';
+import PageLoader from '../components/PageLoader';
 import StatusDropdown from '../components/StatusDropdown';
 import CalendarDatePicker from '../components/CalendarDatePicker';
 import {
@@ -23,6 +24,16 @@ function formatMoney(value) {
   return `₹${n.toLocaleString('en-IN')}`;
 }
 
+// Why: a scheme discounts by a flat amount, a percentage, or both — showing only
+// `discountAmount` left percentage-only requests (discountAmount == 0) with nothing visible.
+function formatDiscount({ discountAmount, discountPercent } = {}) {
+  const amount = Number(discountAmount || 0);
+  const percent = Number(discountPercent || 0);
+  if (amount > 0 && percent > 0) return `${formatMoney(amount)} + ${percent}%`;
+  if (percent > 0) return `${percent}%`;
+  return formatMoney(amount);
+}
+
 function formatHistoryDate(iso) {
   if (!iso) return '';
   const d = new Date(iso);
@@ -32,43 +43,61 @@ function formatHistoryDate(iso) {
 
 function buildRows(requests) {
   return (requests || [])
-    .map((req) => ({
-      id: `scholarship-${req.id}`,
-      icon: 'school',
-      title: `${req.studentName || 'Student'} · ${req.schemeName || 'Scholarship'}`,
-      detailTitle: `${req.schemeName || 'Scholarship'} request`,
-      subtitle: `${req.className ? req.className + ' · ' : ''}${formatMoney(req.discountAmount)}`,
-      reason: req.reason || '',
-      decisionNote: req.decisionRemarks || '',
-      status: String(req.status || 'PENDING').toUpperCase(),
-      dateValue: req.createdAt,
-      sourceId: req.id,
-      staffInfo: { name: req.studentName, code: req.className },
-      statCards: [
-        { label: 'Already applied scholarships', value: (req.otherRequestsForStudent || []).length },
-      ],
-      otherRequests: req.otherRequestsForStudent || [],
-      fields: [
-        { label: 'Scheme', value: req.schemeName },
-        { label: 'Discount amount', value: formatMoney(req.discountAmount) },
-      ],
-    }))
+    .map((req) => {
+      // Why: "Already applied" is a heads-up about other requests still awaiting a decision —
+      // once a sibling request is approved or rejected it's a settled outcome, not something to
+      // flag, so it drops off here (even though the server still returns it for completeness).
+      const pendingSiblings = (req.otherRequestsForStudent || []).filter(
+        (item) => String(item.status || '').toUpperCase() === 'PENDING',
+      );
+      return {
+        id: `scholarship-${req.id}`,
+        icon: 'school',
+        title: `${req.studentName || 'Student'} · ${req.schemeName || 'Scholarship'}`,
+        detailTitle: `${req.schemeName || 'Scholarship'} request`,
+        subtitle: `${req.className ? req.className + ' · ' : ''}${formatDiscount(req)}`,
+        reason: req.reason || '',
+        decisionNote: req.decisionRemarks || '',
+        status: String(req.status || 'PENDING').toUpperCase(),
+        dateValue: req.createdAt,
+        sourceId: req.id,
+        staffInfo: { name: req.studentName, code: req.className },
+        statCards: [
+          { label: 'Already applied', value: pendingSiblings.length },
+        ],
+        highlight: {
+          label: `${req.schemeName || 'Scholarship'} request`,
+          amount: formatDiscount(req),
+          caption: 'Discount requested',
+        },
+        otherRequests: pendingSiblings,
+        fields: [
+          { label: 'Student', value: req.studentName },
+          { label: 'Class', value: req.className },
+          { label: 'Scheme', value: req.schemeName },
+          { label: 'Discount', value: formatDiscount(req) },
+        ],
+      };
+    })
     .sort((a, b) => String(b.id).localeCompare(String(a.id)));
 }
 
-/** Owner screen — tap a scholarship / fee-discount request to see details and decide. */
+/** Owner screen with inline scholarship decisions and optional request history. */
 export default function ScholarshipApprovalScreen({ ownerToken, ownerName, pushTarget, onPushTargetHandled }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
   const [selectedId, setSelectedId] = useState(null);
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('pending');
   const [dateFilter, setDateFilter] = useState({ from: null, to: null });
+  const [decidedOverride, setDecidedOverride] = useState(null);
 
   // Why: `silent` is used for the background refresh right after Approve/Reject — it must
   // update `rows` without flashing the full-screen spinner over the list.
-  const load = useCallback(async ({ silent = false } = {}) => {
+  const load = useCallback(async ({ silent = false, decision } = {}) => {
     if (!ownerToken) {
       setRows([]);
       setLoading(false);
@@ -77,8 +106,17 @@ export default function ScholarshipApprovalScreen({ ownerToken, ownerName, pushT
     if (!silent) setLoading(true);
     if (!silent) setError('');
     try {
-      const requests = await fetchOwnerScholarshipRequests(ownerToken).catch(() => []);
+      const requests = await fetchOwnerScholarshipRequests(ownerToken);
       const refreshedRows = buildRows(requests);
+      if (decision) {
+        const index = refreshedRows.findIndex((row) => row.id === decision.id);
+        if (index < 0) refreshedRows.unshift(decision);
+        else refreshedRows[index] = {
+          ...refreshedRows[index],
+          status: decision.status,
+          decisionNote: refreshedRows[index].decisionNote || decision.decisionNote,
+        };
+      }
       setRows(refreshedRows);
       return refreshedRows;
     } catch (e) {
@@ -90,6 +128,7 @@ export default function ScholarshipApprovalScreen({ ownerToken, ownerName, pushT
   }, [ownerToken]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
 
@@ -97,10 +136,12 @@ export default function ScholarshipApprovalScreen({ ownerToken, ownerName, pushT
     if (loading || !pushTarget || pushTarget.tab !== 'scholarship') return;
     const match = rows.find((row) => row.id === `scholarship-${pushTarget.requestId}`);
     if (match) {
-      setStatusFilter('all');
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setStatusFilter('pending');
       setDateFilter({ from: null, to: null });
       setSelectedId(match.id);
       setError('');
+      setActionError('');
       setDecidedOverride(null);
     }
     onPushTargetHandled?.();
@@ -115,65 +156,62 @@ export default function ScholarshipApprovalScreen({ ownerToken, ownerName, pushT
 
   // Why: once decided, keep showing the final status/reason on this same screen instead of
   // bouncing back to the list.
-  const [decidedOverride, setDecidedOverride] = useState(null);
   const displayed = decidedOverride?.id === selectedId ? decidedOverride : selected;
 
   const act = useCallback(
     async (row, action, remarks) => {
       // Why: a fast double-tap on Approve/Reject must not fire the request twice
-      if (busy) return;
+      if (busyRef.current) return;
+      busyRef.current = true;
       setBusy(true);
-      setError('');
+      setActionError('');
       const finalStatus = action === 'approve' ? 'APPROVED' : 'REJECTED';
       try {
         if (action === 'approve') await approveOwnerScholarshipRequest(ownerToken, row.sourceId);
         else await rejectOwnerScholarshipRequest(ownerToken, row.sourceId, remarks);
         // Why: reflect the new status immediately — don't make the user wait for the
         // background refetch round-trip just to see the button state change.
-        setDecidedOverride({
+        const decision = {
           ...row,
           status: finalStatus,
           decisionNote: action === 'reject' ? remarks : row.decisionNote,
-        });
-        const refreshedRows = await load({ silent: true });
+        };
+        setDecidedOverride(decision);
+        setRows((current) => current.map((item) => item.id === row.id ? decision : item));
+        const refreshedRows = await load({ silent: true, decision });
         const refreshedRequest = refreshedRows?.find((item) => item.id === row.id);
         if (refreshedRequest) {
-          // Why: the action we just performed is authoritative — never let a possibly-stale
-          // refetch downgrade the status back to PENDING. Only pull supplementary fields
-          // (like the decision note) from the fresh data.
-          setDecidedOverride({
-            ...refreshedRequest,
-            status: finalStatus,
-            decisionNote: refreshedRequest.decisionNote || (action === 'reject' ? remarks : row.decisionNote) || '',
-          });
+          setDecidedOverride(refreshedRequest);
         }
       } catch (e) {
-        setError(e.message || 'Could not update request');
+        setActionError(e.message || 'Could not update request');
       } finally {
+        busyRef.current = false;
         setBusy(false);
       }
     },
-    [ownerToken, load, busy],
+    [ownerToken, load],
   );
 
   if (displayed) {
     return (
       <ApprovalDetail
-        icon={displayed.icon}
         title={displayed.detailTitle || displayed.title}
         subtitle={displayed.subtitle}
         status={displayed.status}
         staffInfo={displayed.staffInfo}
         statCards={displayed.statCards}
+        highlight={displayed.highlight}
         fields={displayed.fields}
         reason={displayed.reason}
         decisionNote={displayed.decisionNote}
-        error={error}
+        error={actionError || error}
         busy={busy}
         onApprove={() => act(displayed, 'approve')}
         onReject={(remarks) => act(displayed, 'reject', remarks)}
         onBack={() => {
           setError('');
+          setActionError('');
           setDecidedOverride(null);
           setSelectedId(null);
         }}
@@ -190,8 +228,11 @@ export default function ScholarshipApprovalScreen({ ownerToken, ownerName, pushT
                   </AppText>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
-                  <AppText variant="body" style={{ fontWeight: '700' }}>{formatMoney(item.discountAmount)}</AppText>
-                  <AppText variant="caption" color={colors.textSecondary}>{item.status}</AppText>
+                  <AppText variant="body" style={{ fontWeight: '700' }}>{formatDiscount(item)}</AppText>
+                  {/* Why: every entry here is PENDING now (decided siblings are filtered out in
+                      buildRows) — a status badge here would always say the same thing, so a plain
+                      "Awaiting decision" caption explains why it's flagged instead. */}
+                  <AppText variant="caption" color={colors.textSecondary}>Awaiting decision</AppText>
                 </View>
               </View>
             ))}
@@ -205,14 +246,16 @@ export default function ScholarshipApprovalScreen({ ownerToken, ownerName, pushT
     <View style={styles.screen}>
       <OwnerHeader icon="school-outline" title="Scholarship" ownerName={ownerName} subtitle="Owner" />
       <View style={styles.filterRow}>
-        <CalendarDatePicker value={dateFilter} onChange={setDateFilter} />
         <StatusDropdown value={statusFilter} onChange={setStatusFilter} />
+        <View style={styles.dateFilter}>
+          <CalendarDatePicker value={dateFilter} onChange={setDateFilter} />
+        </View>
       </View>
 
+      {actionError ? <AppText color={colors.errorText} style={styles.actionError}>{actionError}</AppText> : null}
+
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={colors.primary} />
-        </View>
+        <PageLoader icon="school-outline" label="Loading scholarship requests…" />
       ) : error ? (
         <View style={styles.center}>
           <AppText variant="body" color={colors.errorText} style={{ textAlign: 'center' }}>
@@ -240,16 +283,26 @@ export default function ScholarshipApprovalScreen({ ownerToken, ownerName, pushT
           refreshControl={<RefreshControl refreshing={false} onRefresh={load} />}
         >
           {visible.map((row) => (
-            <ApprovalCard
+            <RequestCard
               key={row.id}
-              icon={row.icon}
-              title={row.title}
-              subtitle={row.subtitle}
+              name={row.staffInfo.name || 'Student'}
+              roleTypeLabel={row.staffInfo.code}
               status={row.status}
-              onPress={() => {
+              fields={row.fields}
+              reason={row.reason}
+              decisionNote={row.decisionNote}
+              busy={busy}
+              onApprove={() => act(row, 'approve')}
+              onReject={(remarks) => act(row, 'reject', remarks)}
+              onViewDetails={() => {
                 setError('');
+                setActionError('');
                 setDecidedOverride(null);
                 setSelectedId(row.id);
+                // Why: `rows` can be stale if a sibling request for this student was decided
+                // elsewhere since the last load — refresh in the background so "Already
+                // applied" self-corrects instead of showing an out-of-date sibling status.
+                void load({ silent: true });
               }}
             />
           ))}
@@ -261,12 +314,20 @@ export default function ScholarshipApprovalScreen({ ownerToken, ownerName, pushT
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.canvas },
-  filterRow: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.md, marginTop: spacing.md },
+  filterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    marginTop: spacing.md,
+  },
+  dateFilter: { flexDirection: 'row', flexGrow: 1, minWidth: 132 },
+  actionError: { marginHorizontal: spacing.md, marginTop: spacing.sm },
   list: { padding: spacing.md, gap: spacing.md, paddingBottom: spacing.xl },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   emptyWrap: { flexGrow: 1 },
   historyCard: {
-    marginHorizontal: spacing.md,
     padding: spacing.md,
     borderRadius: radii.xl,
     backgroundColor: colors.white,

@@ -5,7 +5,6 @@ import { Ionicons } from '@expo/vector-icons';
 
 import AppText from '../../../components/common/AppText';
 import { fetchTeacherHome } from '../api/teacherApi';
-import ModeSwitcher from '../components/ModeSwitcher';
 import { colors } from '../../../theme/colors';
 import { radii, shadows } from '../../../theme/theme';
 import { spacing } from '../../../theme/spacing';
@@ -19,45 +18,37 @@ function greetingNow() { // KAN-28 | Teacher App Module Requirement | Created by
 }
 
 /**
- * Home hero sized like Attendance header (tall gradient + staff card).
- * Why: greeting card was too short next to Attendance tab.
+ * Plain header card: avatar, greeting + name + designation, bell for Notices.
+ * Why: Trip/Leave mode switch already lives on the More screen, so Home's header
+ * stays simple — nothing here is lost by dropping it from this card too.
  */
-function TeacherGreetingCard({ name, designation, canTrip, onSwitchMode, onOpenMore }) {
+function TeacherGreetingCard({ name, designation, unreadCount, onOpenMore, onOpenNotice }) {
   const initial = (name || 'S').trim().charAt(0).toUpperCase();
   return (
-    <LinearGradient
-      colors={[colors.heroTop, colors.primary, colors.buttonEnd]}
-      start={{ x: 0, y: 0 }}
-      end={{ x: 1, y: 1 }}
-      style={styles.header}
-    >
-      <View pointerEvents="none" style={styles.circleLarge} />
-      <View pointerEvents="none" style={styles.circleDeep} />
-      <View style={styles.headerTop}>
-        <Ionicons name="sunny-outline" size={28} color={colors.white} />
-        <AppText variant="heading" color={colors.white} style={styles.greeting}>
-          {greetingNow()}
-        </AppText>
-      </View>
-      <View style={styles.staffCard}>
-        <Pressable onPress={onOpenMore} style={styles.namePress}>
-          <View style={styles.avatar}>
-            <AppText variant="title" color={colors.primary}>
-              {initial}
-            </AppText>
-          </View>
-          <View style={styles.nameCopy}>
-            <AppText variant="subtitle" color={colors.white} numberOfLines={1} style={{ fontWeight: '700' }}>
-              {name || 'Staff'}
-            </AppText>
-            <AppText variant="caption" color={colors.onPrimaryMuted}>
-              {designation || 'Staff'}
-            </AppText>
-          </View>
-        </Pressable>
-        <ModeSwitcher currentMode="LEAVE" canTrip={canTrip} onSelect={onSwitchMode} />
-      </View>
-    </LinearGradient>
+    <View style={styles.header}>
+      <Pressable onPress={onOpenMore} style={styles.namePress}>
+        <View style={styles.avatar}>
+          <AppText variant="title" color={colors.white}>
+            {initial}
+          </AppText>
+        </View>
+        <View style={styles.nameCopy}>
+          <AppText variant="caption" color={colors.textSecondary}>
+            {greetingNow()}
+          </AppText>
+          <AppText variant="subtitle" color={colors.textPrimary} numberOfLines={1} style={{ fontWeight: '700' }}>
+            {name || 'Staff'}
+          </AppText>
+          <AppText variant="caption" color={colors.textSecondary}>
+            {designation || 'Staff'}
+          </AppText>
+        </View>
+      </Pressable>
+      <Pressable onPress={onOpenNotice} style={styles.bellButton} hitSlop={8}>
+        <Ionicons name="notifications-outline" size={22} color={colors.textPrimary} />
+        {unreadCount > 0 ? <View style={styles.bellDot} /> : null}
+      </Pressable>
+    </View>
   );
 }
 
@@ -135,90 +126,32 @@ function todaySummaryCopy(home) {
 /** Read-only summary cards — not navigated. */
 function StatGrid({ home }) {
   const cards = [
-    { id: 'present', label: 'Present this month', value: home?.presentCount ?? 0, icon: 'person' },
-    { id: 'late', label: 'Late this month', value: home?.lateCount ?? 0, icon: 'alert-circle' },
-    { id: 'approved', label: 'Accepted leave', value: home?.approvedLeaveCount ?? 0, icon: 'checkmark-circle' },
-    { id: 'pending', label: 'Leave pending for approval', value: home?.pendingLeaveCount ?? 0, icon: 'time' },
+    { id: 'present', label: 'Present', value: home?.presentCount ?? 0, icon: 'person', iconBg: colors.successBg, iconColor: colors.successText },
+    { id: 'late', label: 'Late', value: home?.lateCount ?? 0, icon: 'time', iconBg: colors.warningBg, iconColor: colors.warningText },
+    { id: 'approved', label: 'Accepted leave', value: home?.approvedLeaveCount ?? 0, icon: 'checkmark-circle', iconBg: colors.primarySoft, iconColor: colors.primary },
+    { id: 'pending', label: 'Leave pending approval', value: home?.pendingLeaveCount ?? 0, icon: 'hourglass', iconBg: colors.leaveBg, iconColor: colors.leave },
   ];
   return (
-    <View style={styles.statGrid}>
-      {cards.map((card) => (
-        <View key={card.id} style={styles.statCard} pointerEvents="none">
-          <Ionicons name={card.icon} size={20} color={colors.primary} />
-          <AppText variant="title" style={styles.statValue}>
-            {card.value}
-          </AppText>
-          <AppText variant="caption" color={colors.textSecondary} style={styles.statLabel}>
-            {card.label}
-          </AppText>
-        </View>
-      ))}
+    <View>
+      <AppText variant="caption" color={colors.textSecondary} style={styles.sectionEyebrow}>
+        This month
+      </AppText>
+      <View style={styles.statGrid}>
+        {cards.map((card) => (
+          <View key={card.id} style={styles.statCard} pointerEvents="none">
+            <View style={[styles.statIconWrap, { backgroundColor: card.iconBg }]}>
+              <Ionicons name={card.icon} size={18} color={card.iconColor} />
+            </View>
+            <AppText variant="title" style={styles.statValue}>
+              {card.value}
+            </AppText>
+            <AppText variant="caption" color={colors.textSecondary} style={styles.statLabel}>
+              {card.label}
+            </AppText>
+          </View>
+        ))}
+      </View>
     </View>
-  );
-}
-
-/** Map raw API status → icon, colors, and readable label. */
-function todayAttendanceTone(rawStatus) {
-  const key = String(rawStatus || 'NONE').toUpperCase().replace(/[\s-]/g, '_');
-  const map = {
-    PRESENT: {
-      label: 'Present',
-      hint: 'Marked present for today',
-      icon: 'checkmark-circle',
-      bg: colors.successBg,
-      text: colors.successText,
-      iconBg: '#C6F0D6',
-    },
-    ABSENT: {
-      label: 'Absent',
-      hint: 'Marked absent for today',
-      icon: 'close-circle',
-      bg: colors.errorBg,
-      text: colors.errorText,
-      iconBg: '#FFD0D4',
-    },
-    LATE: {
-      label: 'Late',
-      hint: 'Arrived late today',
-      icon: 'time',
-      bg: colors.warningBg,
-      text: colors.warningText,
-      iconBg: '#FFE4A8',
-    },
-    HALF_DAY: {
-      label: 'Half day',
-      hint: 'Half day marked today',
-      icon: 'ellipse',
-      bg: colors.halfDayBg,
-      text: colors.halfDay,
-      iconBg: '#FFC090',
-    },
-    ON_LEAVE: {
-      label: 'On leave',
-      hint: 'On approved leave today',
-      icon: 'calendar',
-      bg: colors.leaveBg,
-      text: colors.leave,
-      iconBg: '#E4D0FF',
-    },
-    LEAVE: {
-      label: 'On leave',
-      hint: 'On approved leave today',
-      icon: 'calendar',
-      bg: colors.leaveBg,
-      text: colors.leave,
-      iconBg: '#E4D0FF',
-    },
-  };
-  return (
-    map[key] || {
-      label: 'Not yet taken',
-      hint: 'No attendance recorded yet',
-      icon: 'help-circle',
-      bg: colors.primarySoft,
-      text: colors.primaryDark,
-      iconBg: colors.white,
-    }
   );
 }
 
@@ -244,68 +177,101 @@ function SessionStatusRow({ label, status }) {
   );
 }
 
-/** Today attendance — morning/afternoon split in one card. */
-function TodayAttendanceCard({ home, onLateReason }) {
-  const tone = todayAttendanceTone(home?.todayStatus);
+/** Short second line next to the date, e.g. "Morning recorded" — not the long hint. */
+function shortRecordedHint(home) {
+  const morning = String(home?.todayMorningStatus || 'NONE').toUpperCase();
+  const afternoon = String(home?.todayAfternoonStatus || 'NONE').toUpperCase();
+  const morningDone = morning !== 'NONE';
+  const afternoonDone = afternoon !== 'NONE';
+  if (!morningDone && !afternoonDone) return 'No attendance recorded yet';
+  if (morningDone && afternoonDone) return 'Both sessions recorded';
+  return morningDone ? 'Morning recorded' : 'Afternoon recorded';
+}
+
+/** Today attendance — blue summary card (status + Take attendance) above a
+ * white card with the Morning/Afternoon breakdown.
+ */
+function TodayAttendanceCard({ home, onTakeAttendance, onLateReason }) {
   const summary = todaySummaryCopy(home);
   const showTimes = showsAttendanceTimes(home?.todayStatus);
+  const nothingRecorded = String(home?.todayMorningStatus || 'NONE').toUpperCase() === 'NONE'
+    && String(home?.todayAfternoonStatus || 'NONE').toUpperCase() === 'NONE';
+
   return (
-    <View style={[styles.todayCard, { backgroundColor: colors.white }]}>
-      <View style={styles.todayTop}>
-        <View style={[styles.todayIconWrap, { backgroundColor: tone.iconBg }]}>
-          <Ionicons name={tone.icon} size={28} color={tone.text} />
-        </View>
-        <View style={styles.todayCopy}>
-          <AppText variant="caption" color={colors.textSecondary} style={styles.todayEyebrow}>
-            Today's attendance
+    <View style={{ gap: spacing.sm }}>
+      <LinearGradient
+        colors={[colors.primary, colors.buttonEnd]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={styles.todayCard}
+      >
+        <View style={styles.todayTopRow}>
+          <AppText variant="caption" color={colors.white} style={styles.todayEyebrow}>
+            Today&apos;s attendance
           </AppText>
-          <AppText variant="title" style={[styles.todayStatus, { color: colors.textPrimary }]}>
-            {summary.title}
-          </AppText>
-          <AppText variant="caption" color={colors.textSecondary} style={styles.todayHint}>
-            {summary.hint}
-          </AppText>
-        </View>
-      </View>
-
-      <View style={styles.sessionStack}>
-        <SessionStatusRow label="Morning" status={home?.todayMorningStatus} />
-        <SessionStatusRow label="Afternoon" status={home?.todayAfternoonStatus} />
-      </View>
-
-      {showTimes ? (
-        <View style={styles.todayTimesRow}>
-          <View style={styles.todayTimeChip}>
-            <Ionicons name="enter-outline" size={14} color={colors.textSecondary} />
-            <AppText variant="caption" style={{ color: colors.textPrimary, fontWeight: '700' }}>
-              In {formatClock(home?.todayEntryTime) || '—'}
-            </AppText>
-          </View>
-          <View style={styles.todayTimeChip}>
-            <Ionicons name="exit-outline" size={14} color={colors.textSecondary} />
-            <AppText variant="caption" style={{ color: colors.textPrimary, fontWeight: '700' }}>
-              Out {formatClock(home?.todayExitTime) || '—'}
-            </AppText>
+          <View style={styles.todayCalendarBadge}>
+            <Ionicons name="calendar-outline" size={18} color={colors.white} />
           </View>
         </View>
-      ) : null}
-      {home?.todayDate ? (
-        <View style={styles.todayDateRow}>
-          <Ionicons name="calendar-outline" size={14} color={colors.textSecondary} />
-          <AppText variant="caption" style={{ color: colors.textSecondary, fontWeight: '600' }}>
-            {home.todayDate}
-          </AppText>
+        <AppText variant="title" style={styles.todayStatus} color={colors.white}>
+          {summary.title}
+        </AppText>
+        <AppText variant="caption" color={colors.onPrimaryMuted}>
+          {[home?.todayDate, shortRecordedHint(home)].filter(Boolean).join(' · ')}
+        </AppText>
+        {nothingRecorded ? (
+          <Pressable style={styles.takeAttendanceBtn} onPress={onTakeAttendance}>
+            <AppText variant="button" color={colors.primary}>
+              Take attendance
+            </AppText>
+          </Pressable>
+        ) : null}
+      </LinearGradient>
+
+      <View style={styles.sessionCard}>
+        <View style={styles.sessionStack}>
+          <SessionStatusRow label="Morning" status={home?.todayMorningStatus} />
+          <SessionStatusRow label="Afternoon" status={home?.todayAfternoonStatus} />
         </View>
-      ) : null}
-      {home?.lateReasonPending ? (
-        <Pressable style={styles.warn} onPress={onLateReason}>
-          <Ionicons name="warning" size={18} color="#92400E" />
-          <AppText variant="body" style={styles.warnText}>
-            Submit why you were late
-          </AppText>
-          <Ionicons name="chevron-forward" size={16} color="#92400E" />
-        </Pressable>
-      ) : null}
+
+        {showTimes ? (
+          <View style={styles.todayTimesRow}>
+            <View style={styles.todayTimeBox}>
+              <View style={styles.todayTimeIconWrap}>
+                <Ionicons name="log-in-outline" size={16} color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <AppText variant="caption" color={colors.textSecondary}>In time</AppText>
+                <AppText variant="subtitle" style={{ color: colors.textPrimary, fontWeight: '700' }}>
+                  {formatClock(home?.todayEntryTime) || '—'}
+                </AppText>
+              </View>
+            </View>
+            <View style={styles.todayTimeDivider} />
+            <View style={styles.todayTimeBox}>
+              <View style={styles.todayTimeIconWrap}>
+                <Ionicons name="log-out-outline" size={16} color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <AppText variant="caption" color={colors.textSecondary}>Out time</AppText>
+                <AppText variant="subtitle" style={{ color: colors.textPrimary, fontWeight: '700' }}>
+                  {formatClock(home?.todayExitTime) || '—'}
+                </AppText>
+              </View>
+            </View>
+          </View>
+        ) : null}
+
+        {home?.lateReasonPending ? (
+          <Pressable style={styles.warn} onPress={onLateReason}>
+            <Ionicons name="warning" size={18} color="#92400E" />
+            <AppText variant="body" style={styles.warnText}>
+              Submit why you were late
+            </AppText>
+            <Ionicons name="chevron-forward" size={16} color="#92400E" />
+          </Pressable>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -313,9 +279,8 @@ function TodayAttendanceCard({ home, onLateReason }) {
 /** Staff Home: greeting, stats (no tap), today attendance status. */
 export default function TeacherHomeScreen({
   teacherToken,
-  canTrip,
-  onSwitchToTrip,
   onOpenMore,
+  unreadCount,
   navigation,
 }) {
   const [home, setHome] = useState(null);
@@ -331,6 +296,7 @@ export default function TeacherHomeScreen({
   }, [teacherToken]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
 
@@ -343,17 +309,16 @@ export default function TeacherHomeScreen({
       <TeacherGreetingCard
         name={home?.staffName}
         designation={home?.designation}
-        canTrip={canTrip}
-        onSwitchMode={(mode) => {
-          if (mode === 'TRIP') onSwitchToTrip?.();
-        }}
+        unreadCount={unreadCount}
         onOpenMore={onOpenMore}
+        onOpenNotice={() => navigation.navigate('MyLeaves')}
       />
-      <StatGrid home={home} />
       <TodayAttendanceCard
         home={home}
+        onTakeAttendance={() => navigation.navigate('MyAttendance')}
         onLateReason={() => navigation.navigate('LateReason')}
       />
+      <StatGrid home={home} />
       {error ? (
         <AppText variant="body" color={colors.errorText} style={{ paddingHorizontal: spacing.md }}>
           {error}
@@ -366,64 +331,51 @@ export default function TeacherHomeScreen({
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.canvas },
   content: { paddingBottom: spacing.xl, gap: spacing.md },
-  // Why: match Attendance header height and margins
   header: {
-    minHeight: 200,
+    flexDirection: 'row',
+    alignItems: 'center',
     marginHorizontal: spacing.md,
     marginTop: spacing.md,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.lg,
+    padding: spacing.md,
     borderRadius: radii.xl,
-    overflow: 'hidden',
-    ...shadows.hero,
-  },
-  circleLarge: {
-    position: 'absolute',
-    width: 180,
-    height: 180,
-    borderRadius: 90,
-    backgroundColor: colors.heroCircle,
-    top: -70,
-    right: -40,
-  },
-  circleDeep: {
-    position: 'absolute',
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: colors.heroCircleDeep,
-    bottom: -36,
-    left: -28,
-  },
-  headerTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginBottom: spacing.md,
-  },
-  greeting: { flex: 1, fontSize: 30, lineHeight: 36 },
-  staffCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 90,
-    gap: spacing.sm,
-    padding: spacing.sm,
-    borderRadius: radii.lg,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.25)',
+    backgroundColor: colors.white,
+    ...shadows.card,
   },
   namePress: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   avatar: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.white,
+    backgroundColor: colors.primary,
   },
   nameCopy: { flex: 1, gap: 2 },
+  bellButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.canvas,
+  },
+  bellDot: {
+    position: 'absolute',
+    top: 8,
+    right: 9,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.secondary,
+  },
+  sectionEyebrow: {
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    fontSize: 11,
+    paddingHorizontal: spacing.md,
+    marginBottom: spacing.xs,
+  },
   statGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -439,43 +391,54 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     ...shadows.card,
   },
+  statIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   statValue: { color: colors.textPrimary, fontWeight: '700' },
   statLabel: { fontSize: 12 },
   todayCard: {
     marginHorizontal: spacing.md,
     borderRadius: radii.xl,
     padding: spacing.md,
-    gap: spacing.sm,
+    gap: 4,
     ...shadows.card,
   },
-  todayTop: {
+  todayTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
+    justifyContent: 'space-between',
   },
-  todayIconWrap: {
-    width: 64,
-    height: 64,
-    borderRadius: 20,
+  todayCalendarBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.22)',
   },
-  todayCopy: { flex: 1, gap: 6 },
-  todayEyebrow: { fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.4, fontSize: 11 },
-  todayBadge: {
+  todayEyebrow: { fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4, fontSize: 11 },
+  todayStatus: { fontWeight: '800', fontSize: 22 },
+  takeAttendanceBtn: {
+    marginTop: spacing.sm,
     alignSelf: 'flex-start',
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs + 2,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
     borderRadius: radii.pill,
+    backgroundColor: colors.white,
   },
-  todayStatus: { fontWeight: '800', fontSize: 20 },
-  todayHint: { opacity: 0.95 },
-  sessionStack: {
+  sessionCard: {
+    marginHorizontal: spacing.md,
+    borderRadius: radii.xl,
+    padding: spacing.md,
     gap: spacing.sm,
-    paddingTop: spacing.xs,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border || '#E5E7EB',
+    backgroundColor: colors.white,
+    ...shadows.card,
   },
+  sessionStack: { gap: spacing.sm },
   sessionRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -500,32 +463,38 @@ const styles = StyleSheet.create({
   },
   todayTimesRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
+    marginTop: spacing.xs,
+    paddingTop: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border || '#E5E7EB',
+  },
+  todayTimeBox: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: spacing.sm,
-    paddingTop: spacing.xs,
   },
-  todayTimeChip: {
-    flexDirection: 'row',
+  todayTimeIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.pill,
-    backgroundColor: colors.canvas || '#F5F7FB',
+    justifyContent: 'center',
+    backgroundColor: colors.primarySoft,
   },
-  todayDateRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingTop: spacing.xs,
+  todayTimeDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 32,
+    backgroundColor: colors.border || '#E5E7EB',
+    marginHorizontal: spacing.sm,
   },
   warn: {
-    marginTop: spacing.xs,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
     padding: spacing.sm,
-    backgroundColor: colors.white,
+    backgroundColor: colors.warningBg,
     borderRadius: radii.md,
   },
   warnText: { color: colors.warningText, fontWeight: '600', flex: 1 },

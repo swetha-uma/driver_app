@@ -127,8 +127,8 @@ export function fetchOwnerNotificationInbox(ownerToken) {
   return ownerGet('/api/v1/owner-app/notifications/inbox', ownerToken);
 }
 
-export function fetchOwnerPendingNotificationAcks(ownerToken) {
-  return ownerGet('/api/v1/owner-app/notifications/pending-ack', ownerToken);
+export function markAllOwnerNotificationsRead(ownerToken) {
+  return ownerPostOk('/api/v1/owner-app/notifications/mark-all-read', ownerToken);
 }
 
 export function markOwnerNotificationRead(ownerToken, notificationId) {

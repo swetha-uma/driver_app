@@ -30,6 +30,7 @@ import {
 } from '../features/teacherapp/session/teacherSessionStorage';
 import {
   clearTeacherDeviceToken,
+  fetchTeacherPendingNotificationAcks,
   logoutTeacher,
   saveTeacherMode,
 } from '../features/teacherapp/api/teacherApi';
@@ -40,6 +41,11 @@ import {
 } from '../features/teacherapp/push/teacherPushDeepLink';
 import { registerStaffFcmToken } from '../features/teacherapp/push/registerStaffFcmToken';
 import { clearOwnerDeviceToken, logoutOwner } from '../features/ownerapp/api/ownerApi';
+import {
+  consumePendingOwnerPushDeepLink,
+  ownerPushTargetFromNotificationContent,
+  setPendingOwnerPushDeepLink,
+} from '../features/ownerapp/push/ownerPushDeepLink';
 import { logoutDriver } from '../services/loginApi';
 import { colors } from '../theme/colors';
 import AuthNavigator from './AuthNavigator';
@@ -93,6 +99,22 @@ function PermissionAskGate({ message }) {
   );
 }
 
+/**
+ * Drivers default into the Trip shell, which has no notification popup of its own — only
+ * TeacherLeaveNavigator polls/shows it. Without this check, a driver-teacher with unread
+ * action-required notifications (late reason, rejected leave, etc.) would never see the popup
+ * on login unless they happened to switch to Leave mode manually.
+ */
+async function hasPendingTeacherAckOnLogin(teacherToken) {
+  if (!teacherToken) return false;
+  try {
+    const rows = await fetchTeacherPendingNotificationAcks(teacherToken);
+    return Array.isArray(rows) && rows.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 /** Pick shell: Owner role always gets the approval shell; drivers default Trip; others Leave. */
 function resolveShell(page) {
   if (!page) return 'auth';
@@ -114,12 +136,24 @@ export default function AppNavigator() {
   const [shell, setShell] = useState('auth');
   // Why: FCM tap target for Leave shell (lateReason | notice)
   const [leaveDeepLink, setLeaveDeepLink] = useState(null);
+  // Why: FCM tap target for Owner shell (leave | salary | scholarship | notice)
+  const [ownerDeepLink, setOwnerDeepLink] = useState(null);
   // Why: avoid re-opening the same notification after Back (getLastNotificationResponseAsync)
   const handledPushResponseIdsRef = useRef(new Set());
   const coldStartPushCheckedRef = useRef(false);
+  const teacherPushesPausedRef = useRef(false);
+  const teacherLogoutVersionRef = useRef(0);
+  // Why: the push-response listener must read current values without re-subscribing on every change
+  const verifiedPageRef = useRef(verifiedPage);
+  const shellRef = useRef(shell);
+  useEffect(() => {
+    verifiedPageRef.current = verifiedPage;
+    shellRef.current = shell;
+  }, [verifiedPage, shell]);
 
   const openLeaveFromPush = useCallback(async (target) => {
-    if (!target) return;
+    if (!target || teacherPushesPausedRef.current) return;
+    const logoutVersion = teacherLogoutVersionRef.current;
     // Why: tap before session ready — open after login/bootstrap
     if (!verifiedPage) {
       setPendingTeacherPushDeepLink(target);
@@ -131,9 +165,11 @@ export default function AppNavigator() {
     } catch {
       // Why: still open Leave shell when mode API is down
     }
+    if (logoutVersion !== teacherLogoutVersionRef.current) return;
     const next = { ...verifiedPage, preferredMode: 'LEAVE', askMode: false };
     setVerifiedPage(next);
     await saveDriverSession(phone || next.phone || '', next).catch(() => undefined);
+    if (logoutVersion !== teacherLogoutVersionRef.current) return;
     if (next.teacherToken) {
       await saveTeacherSession({
         teacherToken: next.teacherToken,
@@ -144,6 +180,7 @@ export default function AppNavigator() {
         designation: next.designation,
       }).catch(() => undefined);
     }
+    if (logoutVersion !== teacherLogoutVersionRef.current) return;
     setLeaveDeepLink(target);
     setShell('leave');
   }, [verifiedPage, phone]);
@@ -160,15 +197,31 @@ export default function AppNavigator() {
     function handleResponse(response) {
       const key = responseKey(response);
       if (key && handledPushResponseIdsRef.current.has(key)) return;
-      if (key) handledPushResponseIdsRef.current.add(key);
-      const target = teacherPushTargetFromNotificationContent(
-        response?.notification?.request?.content,
-      );
-      if (!target) return;
-      openLeaveFromPush(target).catch(() => undefined);
-      // Why: clear sticky last-response so Back is not undone by effect re-runs
-      if (typeof Notifications.clearLastNotificationResponseAsync === 'function') {
-        Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
+      const content = response?.notification?.request?.content;
+
+      const teacherTarget = teacherPushTargetFromNotificationContent(content);
+      if (teacherTarget) {
+        if (key) handledPushResponseIdsRef.current.add(key);
+        openLeaveFromPush(teacherTarget).catch(() => undefined);
+        // Why: clear sticky last-response so Back is not undone by effect re-runs
+        if (typeof Notifications.clearLastNotificationResponseAsync === 'function') {
+          Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
+        }
+        return;
+      }
+
+      const ownerTarget = ownerPushTargetFromNotificationContent(content);
+      if (ownerTarget) {
+        if (key) handledPushResponseIdsRef.current.add(key);
+        // Why: tap before owner session restored — apply once the Owner shell mounts
+        if (!verifiedPageRef.current || shellRef.current !== 'owner') {
+          setPendingOwnerPushDeepLink(ownerTarget);
+        } else {
+          setOwnerDeepLink(ownerTarget);
+        }
+        if (typeof Notifications.clearLastNotificationResponseAsync === 'function') {
+          Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
+        }
       }
     }
 
@@ -186,16 +239,38 @@ export default function AppNavigator() {
     return () => sub.remove();
   }, [openLeaveFromPush]);
 
+  // Why: Trip shell has no popup of its own — pull into Leave the moment an action-required or
+  // count-summary teacher push arrives (not only when it's tapped), so a reminder that matures
+  // while the teacher happens to be in Trip mode still shows the popup instead of just a tray push.
+  useEffect(() => {
+    const sub = Notifications.addNotificationReceivedListener((event) => {
+      const teacherTarget = teacherPushTargetFromNotificationContent(event?.request?.content);
+      if (!teacherTarget || shellRef.current === 'leave') return;
+      openLeaveFromPush(teacherTarget).catch(() => undefined);
+    });
+    return () => sub.remove();
+  }, [openLeaveFromPush]);
+
   // Why: apply queued push deep link once after login (not after every verifiedPage tweak)
   useEffect(() => {
     if (!isAuthenticated || !verifiedPage) return;
     const queued = consumePendingTeacherPushDeepLink();
     if (!queued) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLeaveDeepLink(queued);
     if (shell !== 'leave') {
       openLeaveFromPush(queued).catch(() => undefined);
     }
   }, [isAuthenticated, verifiedPage, shell, openLeaveFromPush]);
+
+  // Why: apply a queued Owner push tap once the Owner shell is mounted — exactly once
+  useEffect(() => {
+    if (!isAuthenticated || !verifiedPage || shell !== 'owner') return;
+    const queued = consumePendingOwnerPushDeepLink();
+    if (!queued) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setOwnerDeepLink(queued);
+  }, [isAuthenticated, verifiedPage, shell]);
 
   useEffect(() => {
     // Why: Expo Go — skip radio re-ask loop that hangs native BLE status
@@ -265,7 +340,16 @@ export default function AppNavigator() {
       };
       setPhone(saved.phone);
       setVerifiedPage(page);
-      setShell(resolveShell(page));
+      // Why: resolve the final shell once, before mounting anything — mounting Trip then
+      // immediately jumping to Leave would mount TeacherPushRegistrar twice and re-register the
+      // FCM token twice, which double-fires the catch-up push (seen as duplicate "New
+      // Notifications" pushes stacking up right after login).
+      let restoredShell = resolveShell(page);
+      if (restoredShell === 'trip' && (await hasPendingTeacherAckOnLogin(page.teacherToken))) {
+        restoredShell = 'leave';
+      }
+      if (cancelled) return;
+      setShell(restoredShell);
       setIsAuthenticated(true);
       setBootstrapping(false);
       // Why: open UI first — never await BLE before Trip Home in Expo
@@ -274,7 +358,7 @@ export default function AppNavigator() {
       if (page.teacherToken) {
         registerStaffFcmToken(page.teacherToken).catch(() => undefined);
       }
-      if (page.canTrip && resolveShell(page) === 'trip') {
+      if (page.canTrip && restoredShell === 'trip') {
         askNativeGatewayPermissionsBeforeHome().catch(() => undefined);
       }
     })();
@@ -301,6 +385,10 @@ export default function AppNavigator() {
   async function handleLogout() {
     const driverToken = verifiedPage?.token;
     const teacherToken = verifiedPage?.teacherToken;
+    teacherPushesPausedRef.current = true;
+    teacherLogoutVersionRef.current += 1;
+    consumePendingTeacherPushDeepLink();
+    setLeaveDeepLink(null);
     // Why: Option 1 — soft-delete this phone row so previous staff stops getting pushes;
     // fcm_token stays on the row for the next login to reuse and update employee_id + phone
     try {
@@ -318,19 +406,14 @@ export default function AppNavigator() {
       // Why: still continue logout if clear API fails
     }
     try {
-      await Notifications.dismissAllNotificationsAsync();
+      await logoutTeacher(teacherToken);
     } catch {
-      // Why: tray clear is best-effort
+      // Why: still clear local session
     }
     try {
       if (verifiedPage?.canTrip) await logoutDriver(driverToken);
     } catch {
       // Why: still leave the app if network fails
-    }
-    try {
-      await logoutTeacher(teacherToken);
-    } catch {
-      // Why: still clear local session
     }
     try {
       if (verifiedPage?.ownerToken) {
@@ -351,6 +434,11 @@ export default function AppNavigator() {
       if (verifiedPage?.ownerToken) await logoutOwner(verifiedPage.ownerToken);
     } catch {
       // Why: still clear local session
+    }
+    try {
+      await Notifications.dismissAllNotificationsAsync();
+    } catch {
+      // Why: tray clear is best-effort
     }
     stopBlePhoneScan();
     stopDriverVanGpsPublishing();
@@ -375,6 +463,8 @@ export default function AppNavigator() {
         ownerName={verifiedPage?.driverName}
         phone={phone || verifiedPage?.phone}
         onLogout={handleLogout}
+        deepLinkTarget={ownerDeepLink}
+        onDeepLinkConsumed={() => setOwnerDeepLink(null)}
       />
     );
   }
@@ -386,6 +476,7 @@ export default function AppNavigator() {
         teacherToken={verifiedPage?.teacherToken}
         staffName={verifiedPage?.driverName}
         designation={verifiedPage?.designation}
+        joiningDate={verifiedPage?.joiningDate}
         phone={phone || verifiedPage?.phone}
         canTrip={
           Boolean(verifiedPage?.canTrip)
@@ -438,7 +529,7 @@ export default function AppNavigator() {
 
   return (
     <AuthNavigator
-      onAuthenticated={(number, page) => {
+      onAuthenticated={async (number, page) => {
         const next = {
           ...page,
           canTrip: Boolean(page.canTrip),
@@ -463,7 +554,15 @@ export default function AppNavigator() {
         }
         setPhone(number);
         setVerifiedPage(next);
-        const nextShell = resolveShell(next);
+        // Why: resolve the final shell once, before mounting anything — mounting Trip then
+        // immediately jumping to Leave would mount TeacherPushRegistrar twice and re-register
+        // the FCM token twice, which double-fires the catch-up push (duplicate "New
+        // Notifications" pushes stacking up right after login).
+        let nextShell = resolveShell(next);
+        if (nextShell === 'trip' && (await hasPendingTeacherAckOnLogin(next.teacherToken))) {
+          nextShell = 'leave';
+        }
+        teacherPushesPausedRef.current = false;
         // Why: unlock immediately so Expo never shows the BLE waiting screen
         setIsPermissionGateDone(true);
         setShell(nextShell);

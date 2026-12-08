@@ -83,7 +83,13 @@ export default function AppButton({
                 style={styles.fill}
               />
             ) : null}
-            <AppText variant="button" color={textColor}>
+            <AppText
+              variant="button"
+              color={textColor}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              style={styles.text}
+            >
               {title}
             </AppText>
           </>

@@ -22,9 +22,14 @@ export default function TodayLateScreen({ ownerName, rows = [], onBack }) {
   return (
     <View style={styles.screen}>
       <OwnerHeader icon="time-outline" title="Today’s late" ownerName={ownerName} subtitle="Owner" />
-      <Pressable onPress={onBack} style={styles.back} accessibilityRole="button">
-        <Ionicons name="arrow-back" size={20} color={colors.primary} />
-        <AppText variant="body" style={{ color: colors.primary, fontWeight: '700' }}>Back to Home</AppText>
+      <Pressable
+        onPress={onBack}
+        style={styles.backButton}
+        accessibilityRole="button"
+        accessibilityLabel="Back to Owner Home"
+      >
+        <Ionicons name="arrow-back" size={20} color={colors.white} />
+        <AppText variant="body" style={styles.backButtonText}>Back to Home</AppText>
       </Pressable>
       <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
         <AppText variant="label">Late today ({rows.length})</AppText>
@@ -58,7 +63,19 @@ export default function TodayLateScreen({ ownerName, rows = [], onBack }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.canvas },
-  back: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingTop: spacing.md },
+  backButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: spacing.sm,
+    marginHorizontal: spacing.md,
+    marginTop: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radii.md,
+    backgroundColor: colors.primary,
+  },
+  backButtonText: { color: colors.white, fontWeight: '700' },
   list: { padding: spacing.md, gap: spacing.md, paddingBottom: spacing.xl },
   personCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, backgroundColor: colors.white, borderRadius: radii.xl, padding: spacing.md, ...shadows.card },
   avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },

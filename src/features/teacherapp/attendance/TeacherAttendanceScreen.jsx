@@ -1,7 +1,6 @@
 ﻿import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 
 import AppText from '../../../components/common/AppText';
 import { fetchTeacherAttendanceMonth } from '../api/teacherApi';
@@ -94,7 +93,10 @@ export default function TeacherAttendanceScreen({ teacherToken, staffName, desig
     }
   }, [teacherToken, year, month]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [load]);
 
   const records = useMemo(() => {
     const map = {};
@@ -117,11 +119,11 @@ export default function TeacherAttendanceScreen({ teacherToken, staffName, desig
     }
     return map;
   }, [schoolHolidays, year, month]);
+  // Why: only real school holidays get a text row — auto-filled Sundays just get the
+  // blue outline on the calendar, listing every Sunday here would be noisy clutter.
   const holidays = useMemo(
-    () => Object.keys(holidayMap)
-      .sort()
-      .map((date) => ({ date, name: holidayMap[date] })),
-    [holidayMap],
+    () => [...schoolHolidays].sort((a, b) => String(a.date).localeCompare(String(b.date))),
+    [schoolHolidays],
   );
 
   const days = useMemo(() => getCalendarDays(year, month, records), [year, month, records]);
@@ -149,34 +151,34 @@ export default function TeacherAttendanceScreen({ teacherToken, staffName, desig
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <LinearGradient colors={[colors.heroTop, colors.primary]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.header}>
-        <View style={styles.headerTop}>
-          <Ionicons name="calendar-outline" size={28} color={colors.white} />
-          <AppText variant="heading" color={colors.white}>Attendance</AppText>
+      <View style={styles.header}>
+        <View style={styles.avatar}>
+          <AppText variant="title" color={colors.white}>{(staffName || 'S').charAt(0)}</AppText>
         </View>
-        <View style={styles.staffCard}>
-          <View style={styles.avatar}>
-            <AppText variant="title" color={colors.primary}>{(staffName || 'S').charAt(0)}</AppText>
-          </View>
-          <View style={{ flex: 1 }}>
-            <AppText variant="subtitle" color={colors.white}>{staffName || 'Staff'}</AppText>
-            <AppText variant="caption" color={colors.onPrimaryMuted}>{designation || 'Staff'}</AppText>
-          </View>
+        <View style={{ flex: 1 }}>
+          <AppText variant="subtitle" style={{ fontWeight: '700' }}>Attendance</AppText>
+          <AppText variant="caption" color={colors.textSecondary}>
+            {staffName || 'Staff'} · {designation || 'Staff'}
+          </AppText>
         </View>
-      </LinearGradient>
+      </View>
 
       <View style={styles.monthRow}>
-        <Pressable onPress={() => shift(-1)} style={styles.monthBtn}><Ionicons name="arrow-back" size={18} color={colors.primary} /></Pressable>
+        <Pressable onPress={() => shift(-1)} style={styles.monthArrow} hitSlop={8}>
+          <Ionicons name="chevron-back" size={22} color={colors.primary} />
+        </Pressable>
         <AppText variant="title">{MONTHS[month]} {year}</AppText>
-        <Pressable onPress={() => shift(1)} style={styles.monthBtn}><Ionicons name="arrow-forward" size={18} color={colors.primary} /></Pressable>
+        <Pressable onPress={() => shift(1)} style={styles.monthArrow} hitSlop={8}>
+          <Ionicons name="chevron-forward" size={22} color={colors.primary} />
+        </Pressable>
       </View>
 
       <View style={styles.summaryCard}>
         <View style={styles.summaryTop}>
           <SummaryRing percentage={data?.percentage ?? 0} />
           <View style={{ flex: 1 }}>
-            <AppText variant="title">Monthly attendance</AppText>
-            <AppText variant="body" color={colors.textSecondary}>
+            <AppText variant="title" color={colors.white}>Monthly attendance</AppText>
+            <AppText variant="body" color={colors.onPrimaryMuted}>
               {data?.presentCount ?? 0} present
               {data?.halfDayCount ? ` · ${data.halfDayCount} half day` : ''}
               {' · '}{data?.absentCount ?? 0} absent
@@ -258,24 +260,20 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.canvas },
   content: { paddingBottom: spacing.lg, gap: spacing.md },
   header: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
     marginHorizontal: spacing.md, marginTop: spacing.md, padding: spacing.md,
-    borderRadius: radii.xl, overflow: 'hidden', ...shadows.hero,
-  },
-  headerTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  staffCard: {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.md,
-    padding: spacing.sm, borderRadius: radii.lg, backgroundColor: colors.heroBadge,
+    borderRadius: radii.xl, backgroundColor: colors.white, ...shadows.card,
   },
   avatar: {
-    width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white,
+    width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary,
   },
-  monthRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.md },
-  monthBtn: {
-    width: 40, height: 40, alignItems: 'center', justifyContent: 'center',
-    borderRadius: radii.md, backgroundColor: colors.primarySoft,
-  },
+  monthRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.lg },
+  monthArrow: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
   summaryCard: { marginHorizontal: spacing.md, padding: spacing.md, borderRadius: radii.xl, backgroundColor: colors.white, ...shadows.card },
-  summaryTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  summaryTop: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.md,
+    backgroundColor: colors.primary, borderRadius: radii.lg, padding: spacing.md,
+  },
   progressRing: { width: 104, height: 104, alignItems: 'center', justifyContent: 'center' },
   progressTrack: { ...StyleSheet.absoluteFillObject, borderWidth: 10, borderRadius: 52, borderColor: colors.primarySoft },
   ringClipRight: { position: 'absolute', top: 0, right: 0, width: 52, height: 104, overflow: 'hidden' },

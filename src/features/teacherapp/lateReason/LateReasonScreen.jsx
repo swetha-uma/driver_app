@@ -6,6 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import AppText from '../../../components/common/AppText';
 import { fetchTeacherLatePending, submitTeacherLateReason } from '../api/teacherApi';
 import { formatLateDuration } from '../utils/formatLateDuration';
+import { submitDeadlineLine } from '../utils/submitDeadlineLine';
 import { colors } from '../../../theme/colors';
 import { radii, shadows } from '../../../theme/theme';
 import { spacing } from '../../../theme/spacing';
@@ -152,6 +153,15 @@ export default function LateReasonScreen({ // KAN-28 | Teacher App Module Requir
             </AppText>
           </View>
 
+          {!locked && submitDeadlineLine(pending?.submitDeadline) ? (
+            <View style={styles.deadlineBanner}>
+              <Ionicons name="alert-circle" size={16} color={colors.warningText} />
+              <AppText variant="caption" style={{ color: colors.warningText, fontWeight: '600' }}>
+                {submitDeadlineLine(pending?.submitDeadline)}
+              </AppText>
+            </View>
+          ) : null}
+
           <AppText variant="caption" color={colors.textSecondary} style={styles.sectionLabel}>
             Description
           </AppText>
@@ -262,6 +272,14 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
   locked: { opacity: 0.85 },
+  deadlineBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.sm,
+    borderRadius: radii.md,
+    backgroundColor: colors.warningBg,
+  },
   submitBtn: {
     marginTop: spacing.sm,
     backgroundColor: colors.primary,

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, Pressable, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -9,7 +9,7 @@ import styles from './BottomTabBar.styles';
 
 /** Bell wiggle while unread — stops once badges clear. */
 function ShakingIcon({ shouldShake, children }) {
-  const rotation = useRef(new Animated.Value(0)).current;
+  const [rotation] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     if (!shouldShake) {
@@ -70,6 +70,7 @@ export default function BottomTabBar({
   tabsLocked = false,
   // Why: { notice: true } -> red dot + bell shake until that notice is opened/read
   unreadTabs = {},
+  unreadCounts = {},
 }) {
   return (
     <View style={[styles.bar, { paddingBottom: spacing.sm + bottomInset }]}>
@@ -85,6 +86,7 @@ export default function BottomTabBar({
             ? colors.primary
             : colors.textSecondary;
         const hasUnread = Boolean(unreadTabs[tab.id]) && !disabled;
+        const unreadCount = Math.max(0, Number(unreadCounts[tab.id]) || 0);
 
         return (
           <Pressable
@@ -110,6 +112,13 @@ export default function BottomTabBar({
                 />
               </ShakingIcon>
               {hasUnread ? <View style={styles.unreadDot} /> : null}
+              {unreadCount > 0 ? (
+                <View style={styles.countBadge}>
+                  <AppText variant="caption" style={styles.countBadgeText}>
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </AppText>
+                </View>
+              ) : null}
             </View>
             <AppText
               variant="tab"

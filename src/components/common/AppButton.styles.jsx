@@ -17,6 +17,10 @@ export default StyleSheet.create({
   fill: {
     ...StyleSheet.absoluteFillObject,
   },
+  text: {
+    width: '100%',
+    textAlign: 'center',
+  },
   primary: {
     shadowColor: colors.primary,
     shadowOffset: { width: 0, height: 8 },

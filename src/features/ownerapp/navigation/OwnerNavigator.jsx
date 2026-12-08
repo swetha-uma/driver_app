@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { AppState, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -14,7 +14,7 @@ import OwnerNoticesScreen from '../notices/OwnerNoticesScreen';
 import OwnerMoreScreen from '../more/OwnerMoreScreen';
 import { colors } from '../../../theme/colors';
 import styles from '../../../navigation/MainNavigator.styles';
-import { ownerPushTargetFromNotificationContent } from '../push/ownerPushDeepLink';
+import { fetchOwnerNotificationInbox } from '../api/ownerApi';
 
 const OWNER_TABS = [
   { id: 'home', label: 'Home' },
@@ -26,42 +26,59 @@ const OWNER_TABS = [
 ];
 
 /** Owner shell: Leave/Late, Salary & Advance, Scholarship, Notices, More. */
-export default function OwnerNavigator({ ownerToken, ownerName, phone, onLogout }) {
+export default function OwnerNavigator({
+  ownerToken,
+  ownerName,
+  phone,
+  onLogout,
+  deepLinkTarget,
+  onDeepLinkConsumed,
+}) {
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState('home');
+  const [unreadCount, setUnreadCount] = useState(0);
   const [pushTarget, setPushTarget] = useState(null);
-  const handledResponseIds = useRef(new Set());
-  const coldStartChecked = useRef(false);
+
+  const loadUnreadCount = useCallback(async () => {
+    if (!ownerToken) return;
+    try {
+      const inbox = await fetchOwnerNotificationInbox(ownerToken);
+      const unread = (Array.isArray(inbox) ? inbox : [])
+        .filter((row) => String(row.status || '').toUpperCase() !== 'READ').length;
+      setUnreadCount(unread);
+    } catch {
+      // Keep the app usable if the inbox endpoint is temporarily unavailable.
+    }
+  }, [ownerToken]);
+
+  // Why: push-tap navigation only — no auto popup here (owned by AppNavigator's
+  // single push-response listener so there is exactly one navigation per tap).
+  useEffect(() => {
+    if (!deepLinkTarget) return;
+    if (deepLinkTarget.tab) setTab(deepLinkTarget.tab);
+    if (deepLinkTarget.requestId) setPushTarget(deepLinkTarget);
+    void loadUnreadCount();
+    onDeepLinkConsumed?.();
+  }, [deepLinkTarget, onDeepLinkConsumed, loadUnreadCount]);
 
   useEffect(() => {
     registerOwnerFcmToken(ownerToken).catch(() => undefined);
-  }, [ownerToken]);
-
-  useEffect(() => {
-    const handleResponse = (response) => {
-      const notification = response?.notification;
-      const key = String(notification?.request?.identifier || `${notification?.date || ''}:${JSON.stringify(notification?.request?.content?.data || {})}`);
-      if (handledResponseIds.current.has(key)) return;
-      handledResponseIds.current.add(key);
-
-      const target = ownerPushTargetFromNotificationContent(notification?.request?.content);
-      if (!target) return;
-      setPushTarget(target);
-      setTab(target.tab);
-      if (typeof Notifications.clearLastNotificationResponseAsync === 'function') {
-        Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
-      }
+    // The load function synchronizes the Notices badge with backend read status.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadUnreadCount();
+    const receivedSub = Notifications.addNotificationReceivedListener(() => {
+      void loadUnreadCount();
+    });
+    const stateSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void loadUnreadCount();
+    });
+    return () => {
+      receivedSub.remove();
+      stateSub.remove();
     };
+  }, [ownerToken, loadUnreadCount]);
 
-    const subscription = Notifications.addNotificationResponseReceivedListener(handleResponse);
-    if (!coldStartChecked.current) {
-      coldStartChecked.current = true;
-      Notifications.getLastNotificationResponseAsync()
-        .then((response) => { if (response) handleResponse(response); })
-        .catch(() => undefined);
-    }
-    return () => subscription.remove();
-  }, []);
+  const handlePushTargetHandled = useCallback(() => setPushTarget(null), []);
 
   return (
     <View style={styles.fill}>
@@ -72,16 +89,16 @@ export default function OwnerNavigator({ ownerToken, ownerName, phone, onLogout 
             <OwnerHomeScreen ownerToken={ownerToken} ownerName={ownerName} onNavigateTab={setTab} />
           ) : null}
           {tab === 'leave' ? (
-            <LeaveLateApprovalScreen ownerToken={ownerToken} ownerName={ownerName} pushTarget={pushTarget} onPushTargetHandled={() => setPushTarget(null)} />
+            <LeaveLateApprovalScreen ownerToken={ownerToken} ownerName={ownerName} pushTarget={pushTarget} onPushTargetHandled={handlePushTargetHandled} />
           ) : null}
           {tab === 'salary' ? (
-            <SalaryAdvanceApprovalScreen ownerToken={ownerToken} ownerName={ownerName} pushTarget={pushTarget} onPushTargetHandled={() => setPushTarget(null)} />
+            <SalaryAdvanceApprovalScreen ownerToken={ownerToken} ownerName={ownerName} pushTarget={pushTarget} onPushTargetHandled={handlePushTargetHandled} />
           ) : null}
           {tab === 'scholarship' ? (
-            <ScholarshipApprovalScreen ownerToken={ownerToken} ownerName={ownerName} pushTarget={pushTarget} onPushTargetHandled={() => setPushTarget(null)} />
+            <ScholarshipApprovalScreen ownerToken={ownerToken} ownerName={ownerName} pushTarget={pushTarget} onPushTargetHandled={handlePushTargetHandled} />
           ) : null}
           {tab === 'notice' ? (
-            <OwnerNoticesScreen ownerToken={ownerToken} ownerName={ownerName} />
+            <OwnerNoticesScreen ownerToken={ownerToken} ownerName={ownerName} onUnreadCountChange={setUnreadCount} />
           ) : null}
           {tab === 'more' ? (
             <OwnerMoreScreen ownerToken={ownerToken} ownerName={ownerName} phone={phone} onLogout={onLogout} />
@@ -93,6 +110,8 @@ export default function OwnerNavigator({ ownerToken, ownerName, phone, onLogout 
           onChange={setTab}
           bottomInset={insets.bottom}
           tabsLocked={false}
+          unreadTabs={{ notice: unreadCount > 0 }}
+          unreadCounts={{ notice: unreadCount }}
         />
       </View>
     </View>

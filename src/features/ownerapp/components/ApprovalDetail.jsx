@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 
 import AppText from '../../../components/common/AppText';
 import AppButton from '../../../components/common/AppButton';
@@ -12,6 +11,9 @@ import { spacing } from '../../../theme/spacing';
 const STATUS_TONE = {
   PENDING: { bg: colors.warningBg, text: colors.warningText, label: 'Pending' },
   APPROVED: { bg: colors.successBg, text: colors.successText, label: 'Approved' },
+  // Why: an approved advance moves to ACTIVE while it's being recovered — still a "good" state,
+  // so it gets the same green tone as Approved rather than falling back to neutral grey.
+  ACTIVE: { bg: colors.successBg, text: colors.successText, label: 'Active' },
   REJECTED: { bg: colors.errorBg, text: colors.errorText, label: 'Rejected' },
 };
 
@@ -19,7 +21,7 @@ function titleCase(text) {
   return text.charAt(0) + text.slice(1).toLowerCase();
 }
 
-function RemarksModal({ visible, minLength = 1, busy = false, onCancel, onConfirm }) {
+function RemarksModal({ visible, minLength = 1, maxLength, busy = false, onCancel, onConfirm }) {
   const [remarks, setRemarks] = useState('');
   const trimmedLength = remarks.trim().length;
   const tooShort = trimmedLength < minLength;
@@ -38,6 +40,7 @@ function RemarksModal({ visible, minLength = 1, busy = false, onCancel, onConfir
             placeholderTextColor={colors.textSecondary}
             value={remarks}
             onChangeText={setRemarks}
+            maxLength={maxLength}
             multiline
           />
           {minLength > 1 ? (
@@ -66,18 +69,30 @@ function RemarksModal({ visible, minLength = 1, busy = false, onCancel, onConfir
   );
 }
 
+// Why: every reason — a request's own, or a decision's rejection reason — reads the same way
+// everywhere in the app: a bold black label inline with the text, never a colored box.
+function ReasonLine({ label = 'Reason', text, style }) {
+  return (
+    <AppText variant="body" style={style}>
+      <AppText variant="body" color={colors.textPrimary} style={{ fontWeight: '700' }}>{label}: </AppText>
+      {text}
+    </AppText>
+  );
+}
+
 /**
- * Full detail view for one request — opened by tapping a row in a list.
- * Shows every field passed in `fields`, then Approve / Reject at the bottom.
- * Reject always asks for a reason first, same as the existing approval flow.
+ * Full detail view for one request — opened by tapping "View" on a request card.
+ * Flat white top bar (back + "Request details" + status badge), a staff summary card, an
+ * optional blue highlight card for the one headline amount, then every field in a clean
+ * divided list, then Approve / Reject pinned at the bottom.
  */
 export default function ApprovalDetail({
-  icon = 'document-text',
   title,
   subtitle,
   status = 'PENDING',
   staffInfo,
   statCards = [],
+  highlight,
   fields = [],
   reason,
   decisionNote,
@@ -87,6 +102,7 @@ export default function ApprovalDetail({
   onReject,
   onBack,
   rejectMinLength = 1,
+  rejectMaxLength,
   children,
 }) {
   const [rejectVisible, setRejectVisible] = useState(false);
@@ -95,102 +111,127 @@ export default function ApprovalDetail({
   // must never be mislabeled "Pending" — show its own name in a neutral tone instead.
   const tone = STATUS_TONE[statusKey] || { bg: colors.neutralBg, text: colors.neutralText, label: titleCase(statusKey) };
   const isPending = statusKey === 'PENDING';
+  const inlineStat = statCards.length === 1 ? statCards[0] : null;
+  const extraStatCards = inlineStat ? [] : statCards;
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <LinearGradient
-        colors={[colors.heroTop, colors.primary, colors.buttonEnd]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={styles.header}
-      >
-        <View style={styles.headerTop}>
-          <Pressable onPress={onBack} style={styles.backBtn}>
-            <Ionicons name="arrow-back" size={20} color={colors.white} />
-          </Pressable>
-          <Ionicons name={icon} size={24} color={colors.white} />
-          <AppText variant="heading" color={colors.white} style={{ flex: 1 }}>
-            Request details
-          </AppText>
-        </View>
-      </LinearGradient>
-
-      {staffInfo ? (
-        <View style={styles.staffCard}>
-          <View style={styles.staffAvatar}>
-            <AppText variant="title" color={colors.primary}>
-              {(staffInfo.name || '?').trim().charAt(0).toUpperCase()}
-            </AppText>
-          </View>
-          <View style={{ flex: 1 }}>
-            <AppText variant="subtitle" style={{ fontWeight: '700' }}>{staffInfo.name}</AppText>
-            <AppText variant="caption" color={colors.textSecondary}>
-              {[staffInfo.code, staffInfo.designation, staffInfo.employeeType].filter(Boolean).join(' · ')}
-            </AppText>
-          </View>
-        </View>
-      ) : null}
-
-      {statCards.length ? (
-        <View style={styles.statsRow}>
-          {statCards.map((s) => (
-            <View key={s.label} style={styles.statChip}>
-              <AppText variant="heading" style={{ fontSize: 24, lineHeight: 30, color: colors.primary }}>
-                {s.value}
-              </AppText>
-              <AppText variant="caption" color={colors.textSecondary} style={{ textAlign: 'center' }}>
-                {s.label}
-              </AppText>
-            </View>
-          ))}
-        </View>
-      ) : null}
-
-      <View style={styles.card}>
+    <View style={styles.screen}>
+      <View style={styles.topBar}>
+        <Pressable onPress={onBack} style={styles.backBtn} accessibilityRole="button">
+          <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
+        </Pressable>
+        <AppText variant="title" style={{ flex: 1 }}>Request details</AppText>
         <View style={[styles.statusBadge, { backgroundColor: tone.bg }]}>
+          <View style={[styles.statusDot, { backgroundColor: tone.text }]} />
           <AppText variant="caption" style={{ color: tone.text, fontWeight: '700' }}>
             {tone.label}
           </AppText>
         </View>
-        <AppText variant="title" style={{ marginTop: spacing.sm }}>{title}</AppText>
-        {subtitle ? (
-          <AppText variant="body" color={colors.textSecondary}>{subtitle}</AppText>
-        ) : null}
-
-        <View style={styles.fieldsCard}>
-          {fields.map((f, index) => (
-            <View key={f.label} style={[styles.fieldRow, index === fields.length - 1 && styles.fieldRowLast]}>
-              <AppText variant="body" color={colors.textSecondary} style={{ flex: 1 }}>{f.label}</AppText>
-              <AppText variant="body" style={{ flex: 1, textAlign: 'right', fontWeight: '700' }}>{f.value || '—'}</AppText>
-            </View>
-          ))}
-        </View>
-
-        {reason ? (
-          <View style={styles.reasonBox}>
-            <AppText variant="caption" color={colors.textSecondary}>Reason</AppText>
-            <AppText variant="body" style={{ marginTop: 4 }}>{reason}</AppText>
-          </View>
-        ) : null}
-
-        {statusKey === 'REJECTED' && decisionNote ? (
-          <View style={[styles.reasonBox, { backgroundColor: tone.bg }]}>
-            <AppText variant="caption" style={{ color: tone.text, fontWeight: '700' }}>
-              {statusKey === 'REJECTED' ? 'Rejected reason' : `${tone.label} note`}
-            </AppText>
-            <AppText variant="body" style={{ marginTop: 4, color: colors.textPrimary }}>{decisionNote}</AppText>
-          </View>
-        ) : null}
       </View>
 
-      {children}
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {staffInfo ? (
+          <View style={styles.staffCard}>
+            <View style={styles.staffAvatar}>
+              <AppText variant="title" color={colors.primary} style={{ fontWeight: '800' }}>
+                {(staffInfo.name || '?').trim().charAt(0).toUpperCase()}
+              </AppText>
+            </View>
+            <View style={{ flex: 1 }}>
+              <AppText variant="subtitle" style={{ fontWeight: '700' }} numberOfLines={1}>
+                {staffInfo.name}
+              </AppText>
+              <AppText variant="caption" color={colors.textSecondary} numberOfLines={1}>
+                {[staffInfo.code, staffInfo.designation, staffInfo.employeeType].filter(Boolean).join(' · ')}
+              </AppText>
+            </View>
+            {inlineStat ? (
+              <View style={styles.statPill}>
+                <AppText variant="heading" style={styles.statPillValue}>
+                  {inlineStat.value}
+                </AppText>
+                <AppText variant="caption" color={colors.primary} numberOfLines={1} style={{ fontWeight: '600' }}>
+                  {inlineStat.label}
+                </AppText>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
 
-      {error ? (
-        <View style={styles.errorBox}>
-          <Ionicons name="alert-circle" size={18} color={colors.errorText} />
-          <AppText variant="body" color={colors.errorText} style={{ flex: 1 }}>{error}</AppText>
+        {extraStatCards.length ? (
+          <View style={styles.statsRow}>
+            {extraStatCards.map((s) => (
+              <View key={s.label} style={styles.statChip}>
+                <AppText variant="heading" style={{ fontSize: 24, lineHeight: 30, color: colors.primary, fontWeight: '800' }}>
+                  {s.value}
+                </AppText>
+                <AppText variant="caption" color={colors.textSecondary} style={{ textAlign: 'center' }}>
+                  {s.label}
+                </AppText>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        {highlight ? (
+          <View style={styles.highlightBox}>
+            <View style={styles.highlightIconWrap}>
+              <Ionicons name="wallet-outline" size={18} color={colors.white} />
+            </View>
+            <AppText variant="label" color={colors.onPrimaryMuted} style={{ marginTop: spacing.sm }}>
+              {highlight.label}
+            </AppText>
+            <AppText variant="heading" color={colors.white} style={styles.highlightAmount}>
+              {highlight.amount}
+            </AppText>
+            <AppText variant="caption" color={colors.onPrimaryMuted} style={{ marginTop: 2 }}>
+              {highlight.caption}
+            </AppText>
+          </View>
+        ) : null}
+
+        <View style={styles.card}>
+          {!highlight ? (
+            <View style={{ marginBottom: spacing.sm }}>
+              <AppText variant="title">{title}</AppText>
+              {subtitle ? (
+                <AppText variant="body" color={colors.textSecondary}>{subtitle}</AppText>
+              ) : null}
+            </View>
+          ) : null}
+
+          {fields.length ? (
+            <>
+              <AppText variant="label" color={colors.textSecondary} style={styles.sectionLabel}>
+                Details
+              </AppText>
+              <View style={styles.fieldsList}>
+                {fields.map((f, index) => (
+                  <View key={f.label} style={[styles.fieldRow, index === fields.length - 1 && styles.fieldRowLast]}>
+                    <AppText variant="body" color={colors.textSecondary} style={{ flex: 1 }}>{f.label}</AppText>
+                    <AppText variant="body" style={{ flex: 1, textAlign: 'right', fontWeight: '700' }}>{f.value || '—'}</AppText>
+                  </View>
+                ))}
+              </View>
+            </>
+          ) : null}
+
+          {reason ? <ReasonLine text={reason} style={{ marginTop: spacing.md }} /> : null}
+
+          {statusKey === 'REJECTED' && decisionNote ? (
+            <ReasonLine label="Rejected reason" text={decisionNote} style={{ marginTop: spacing.sm }} />
+          ) : null}
         </View>
-      ) : null}
+
+        {children}
+
+        {error ? (
+          <View style={styles.errorBox}>
+            <Ionicons name="alert-circle" size={18} color={colors.errorText} />
+            <AppText variant="body" color={colors.errorText} style={{ flex: 1 }}>{error}</AppText>
+          </View>
+        ) : null}
+      </ScrollView>
 
       {isPending && (onApprove || onReject) ? (
         <View style={styles.actions}>
@@ -205,7 +246,7 @@ export default function ApprovalDetail({
           ) : null}
           {onApprove ? (
             <AppButton
-              title="Accept"
+              title="Approve"
               variant="primary"
               disabled={busy}
               onPress={() => onApprove()}
@@ -218,6 +259,7 @@ export default function ApprovalDetail({
       <RemarksModal
         visible={rejectVisible}
         minLength={rejectMinLength}
+        maxLength={rejectMaxLength}
         busy={busy}
         onCancel={() => setRejectVisible(false)}
         onConfirm={(remarks) => {
@@ -225,52 +267,74 @@ export default function ApprovalDetail({
           onReject?.(remarks);
         }}
       />
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.canvas },
-  content: { paddingBottom: spacing.xl, gap: spacing.md },
-  header: {
-    marginHorizontal: spacing.md,
-    marginTop: spacing.md,
-    padding: spacing.md,
-    borderRadius: radii.xl,
-    overflow: 'hidden',
-    ...shadows.hero,
+  content: { padding: spacing.md, paddingTop: spacing.sm, gap: spacing.md },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.sm,
+    backgroundColor: colors.white,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    ...shadows.card,
   },
-  headerTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   backBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    backgroundColor: colors.canvas,
   },
+  statusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'center',
+    gap: 6,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+  },
+  statusDot: { width: 6, height: 6, borderRadius: 3 },
   staffCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    marginHorizontal: spacing.md,
     padding: spacing.md,
     borderRadius: radii.xl,
     backgroundColor: colors.white,
     ...shadows.card,
   },
   staffAvatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primarySoft,
+    borderWidth: 2,
+    borderColor: colors.white,
   },
+  statPill: {
+    alignItems: 'center',
+    maxWidth: 108,
+    backgroundColor: colors.primarySoft,
+    borderRadius: radii.lg,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.sm,
+  },
+  statPillValue: { fontSize: 18, lineHeight: 22, color: colors.primary, fontWeight: '800' },
   statsRow: {
     flexDirection: 'row',
     gap: spacing.sm,
-    marginHorizontal: spacing.md,
   },
   statChip: {
     flex: 1,
@@ -280,49 +344,55 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     ...shadows.card,
   },
+  highlightBox: {
+    padding: spacing.md,
+    borderRadius: radii.xl,
+    backgroundColor: colors.primary,
+    ...shadows.hero,
+  },
+  highlightIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.18)',
+  },
+  highlightAmount: { fontSize: 30, lineHeight: 36, marginTop: 4, fontWeight: '800' },
   card: {
-    marginHorizontal: spacing.md,
     padding: spacing.md,
     borderRadius: radii.xl,
     backgroundColor: colors.white,
     ...shadows.card,
   },
-  statusBadge: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
-    borderRadius: radii.pill,
+  sectionLabel: {
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    fontWeight: '700',
+    marginBottom: spacing.xs,
   },
-  fieldsCard: {
-    marginTop: spacing.md,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.lg,
-    backgroundColor: colors.canvas,
-  },
+  fieldsList: { gap: 0 },
   fieldRow: {
-    minHeight: 48,
+    minHeight: 46,
     flexDirection: 'row',
     alignItems: 'center',
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
   fieldRowLast: { borderBottomWidth: 0 },
-  reasonBox: {
-    marginTop: spacing.md,
-    padding: spacing.md,
-    borderRadius: radii.lg,
-    backgroundColor: colors.canvas,
-  },
   actions: {
     flexDirection: 'row',
     gap: spacing.sm,
-    marginHorizontal: spacing.md,
+    padding: spacing.md,
+    backgroundColor: colors.white,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    ...shadows.hero,
   },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    marginHorizontal: spacing.md,
     padding: spacing.md,
     borderRadius: radii.lg,
     backgroundColor: colors.errorBg,

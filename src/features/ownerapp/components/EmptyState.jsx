@@ -6,9 +6,9 @@ import { colors } from '../../../theme/colors';
 import { spacing } from '../../../theme/spacing';
 
 /** Centered "nothing here" state, shown in place of the list when it's empty. */
-export default function EmptyState({ icon = 'checkmark-done-circle-outline', message = 'Nothing to show here.' }) {
+export default function EmptyState({ icon = 'checkmark-done-circle-outline', message = 'Nothing to show here.', style }) {
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, style]}>
       <Ionicons name={icon} size={56} color={colors.border} />
       <AppText variant="body" color={colors.textSecondary} style={styles.message}>
         {message}

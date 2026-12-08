@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import AppText from '../../../components/common/AppText';
-import OwnerHeader from '../components/OwnerHeader';
-import ApprovalCard from '../components/ApprovalCard';
-import ApprovalDetail from '../components/ApprovalDetail';
-import EmptyState from '../components/EmptyState';
-import StatusDropdown from '../components/StatusDropdown';
+import RequestsHeaderCard from '../components/RequestsHeaderCard';
+import RequestCard from '../components/RequestCard';
 import CalendarDatePicker from '../components/CalendarDatePicker';
+import EmptyState from '../components/EmptyState';
 import {
   approveOwnerLateRequest,
   approveOwnerLeaveRequest,
@@ -18,7 +16,14 @@ import {
 } from '../api/ownerApi';
 import { matchesDateRange, matchesStatusFilter } from '../utils/ownerFilters';
 import { colors } from '../../../theme/colors';
+import { radii, shadows } from '../../../theme/theme';
 import { spacing } from '../../../theme/spacing';
+
+const STATUS_CHIPS = [
+  { id: 'pending', label: 'Pending' },
+  { id: 'approved', label: 'Approved' },
+  { id: 'rejected', label: 'Rejected' },
+];
 
 function formatDay(iso) {
   if (!iso) return '';
@@ -41,89 +46,79 @@ function latePersonType(late) {
   return String(late.employeeType || '').toUpperCase() === 'TEACHER' ? 'Teacher' : 'Staff';
 }
 
-function buildRows(leaves, lates) {
-  const rows = [];
-  (leaves || []).forEach((req) => {
-    const from = formatDay(req.fromDate);
-    const to = formatDay(req.toDate || req.fromDate);
-    rows.push({
-      id: `leave-${req.id}`,
-      kind: 'leave',
-      icon: 'document-text',
-      title: `${req.staffName || 'Staff'} · ${req.leaveTypeName || 'Leave'}`,
-      detailTitle: `${req.leaveTypeName || 'Leave'} request`,
-      subtitle: from === to ? from : `${from} → ${to}`,
-      reason: req.reason || '',
-      decisionNote: req.decisionRemarks || '',
-      status: String(req.status || 'PENDING').toUpperCase(),
-      dateValue: req.fromDate,
-      sourceId: req.id,
-      staffInfo: { name: req.staffName, code: req.employeeCode, designation: req.designation },
-      statCards: [
-        { label: 'Leave taken this month', value: req.approvedThisMonthCount ?? 0 },
-        { label: 'Remaining leave', value: req.remainingLeaveBalance ?? '—' },
-      ],
-      fields: [
-        { label: 'Leave type', value: req.leaveTypeName },
-        { label: 'From', value: from },
-        { label: 'To', value: to },
-      ],
-    });
-  });
-  (lates || []).forEach((late) => {
+function buildLateRows(lates) {
+  return (lates || []).map((late) => {
     const personType = latePersonType(late);
-    rows.push({
+    return {
       id: `late-${late.id}`,
       kind: 'late',
-      icon: 'time',
-      title: `${late.staffName || personType} · ${personType} late request`,
-      detailTitle: `${personType} late request`,
-      subtitle: `${formatDay(late.attendanceDate)} · ${formatTime(late.entryTime)}`,
-      reason: late.reason || '',
-      decisionNote: late.decisionRemarks || '',
+      name: late.staffName || personType,
+      roleTypeLabel: `${personType} · Late request`,
       status: String(late.status || 'PENDING').toUpperCase(),
       dateValue: late.attendanceDate,
       sourceId: late.id,
-      staffInfo: { name: late.staffName, code: late.employeeCode, designation: late.designation, employeeType: personType },
-      statCards: [
-        { label: 'Late approved this month', value: late.approvedThisMonthCount ?? 0 },
-        { label: 'Pending late requests', value: late.pendingCount ?? 0 },
-      ],
-      fields: [
+      reason: late.reason?.trim() || '',
+      decisionNote: late.decisionRemarks?.trim() || '',
+      cardFields: [
         { label: 'Date', value: formatDay(late.attendanceDate) },
-        { label: 'Entry time', value: formatTime(late.entryTime) },
+        { label: 'Arriving at', value: formatTime(late.entryTime) },
       ],
-    });
+    };
   });
-  rows.sort((a, b) => {
-    const aPending = String(a.status || '').toUpperCase() === 'PENDING';
-    const bPending = String(b.status || '').toUpperCase() === 'PENDING';
+}
+
+function buildLeaveRows(leaves) {
+  return (leaves || []).map((req) => {
+    const from = formatDay(req.fromDate);
+    const to = formatDay(req.toDate || req.fromDate);
+    return {
+      id: `leave-${req.id}`,
+      kind: 'leave',
+      name: req.staffName || 'Staff',
+      roleTypeLabel: `${req.leaveTypeName || 'Leave'} request`,
+      status: String(req.status || 'PENDING').toUpperCase(),
+      dateValue: req.fromDate,
+      sourceId: req.id,
+      reason: req.reason?.trim() || '',
+      decisionNote: req.decisionRemarks?.trim() || '',
+      cardFields: [
+        { label: 'From', value: from },
+        { label: 'To', value: to },
+      ],
+    };
+  });
+}
+
+function sortRows(rows) {
+  return [...rows].sort((a, b) => {
+    const aPending = a.status === 'PENDING';
+    const bPending = b.status === 'PENDING';
     if (aPending !== bPending) return aPending ? -1 : 1;
     const dateOrder = String(b.dateValue || '').localeCompare(String(a.dateValue || ''));
     if (dateOrder !== 0) return dateOrder;
     return String(b.id).localeCompare(String(a.id));
   });
-  return rows;
 }
 
-/** Owner screen — tap a Leave/Late request to see full details and Accept or Reject it. */
+/** Owner screen — Late and Leave requests as separate tabs, decided inline on each card. */
 export default function LeaveLateApprovalScreen({ ownerToken, ownerName, pushTarget, onPushTargetHandled }) {
-  const [rows, setRows] = useState([]);
+  const [activeTab, setActiveTab] = useState('late');
+  const [lateRows, setLateRows] = useState([]);
+  const [leaveRows, setLeaveRows] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [lateLoadError, setLateLoadError] = useState('');
-  const [selectedId, setSelectedId] = useState(null);
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('pending');
   const [dateFilter, setDateFilter] = useState({ from: null, to: null });
-  // Why: `silent` is used for the background refresh right after Approve/Reject — it must
-  // update `rows` without flashing the full-screen spinner over the list (that spinner is
-  // only for the initial load / explicit pull-to-refresh).
+  const [busyId, setBusyId] = useState(null);
+  const [actionError, setActionError] = useState('');
+
   const load = useCallback(async ({ silent = false } = {}) => {
     if (!ownerToken) {
-      setRows([]);
+      setLateRows([]);
+      setLeaveRows([]);
       setLoading(false);
-      return [];
+      return;
     }
     if (!silent) setLoading(true);
     if (!silent) setError('');
@@ -139,54 +134,42 @@ export default function LeaveLateApprovalScreen({ ownerToken, ownerName, pushTar
           ? lateResult.reason?.message || 'Could not load late requests'
           : '',
       );
-      const refreshedRows = buildRows(leaves, lates);
-      setRows(refreshedRows);
-      return refreshedRows;
+      setLateRows(sortRows(buildLateRows(lates)));
+      setLeaveRows(sortRows(buildLeaveRows(leaves)));
     } catch (e) {
       if (!silent) setError(e.message || 'Could not load requests');
-      return null;
     } finally {
       if (!silent) setLoading(false);
     }
   }, [ownerToken]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
 
   useEffect(() => {
     if (loading || !pushTarget || pushTarget.tab !== 'leave') return;
-    const prefix = pushTarget.entityType === 'LEAVE_REQUEST' ? 'leave-' : 'late-';
-    const match = rows.find((row) => row.id === `${prefix}${pushTarget.requestId}`);
-    if (match) {
-      setStatusFilter('all');
-      setDateFilter({ from: null, to: null });
-      setSelectedId(match.id);
-      setError('');
-      setDecidedOverride(null);
-    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setActiveTab(pushTarget.entityType === 'LEAVE_REQUEST' ? 'leave' : 'late');
+    setStatusFilter('pending');
+    setDateFilter({ from: null, to: null });
     onPushTargetHandled?.();
-  }, [loading, rows, pushTarget, onPushTargetHandled]);
+  }, [loading, pushTarget, onPushTargetHandled]);
 
-  const selected = useMemo(() => rows.find((r) => r.id === selectedId) || null, [rows, selectedId]);
-
+  const rows = activeTab === 'leave' ? leaveRows : lateRows;
+  const pendingCount = useMemo(() => rows.filter((r) => r.status === 'PENDING').length, [rows]);
   const visible = useMemo(
     () => rows.filter((r) => matchesStatusFilter(r.status, statusFilter) && matchesDateRange(r.dateValue, dateFilter)),
     [rows, statusFilter, dateFilter],
   );
 
-  // Why: once decided, keep showing the final status/reason on this same screen instead of
-  // bouncing back to the list — and keep it visible even if a background refresh no longer
-  // includes this row (e.g. salary structures drop out of the pending list once decided).
-  const [decidedOverride, setDecidedOverride] = useState(null);
-
   const act = useCallback(
     async (row, action, remarks) => {
       // Why: a fast double-tap on Approve/Reject must not fire the request twice
-      if (busy) return;
-      setBusy(true);
-      setError('');
-      const finalStatus = action === 'approve' ? 'APPROVED' : 'REJECTED';
+      if (busyId) return;
+      setBusyId(row.id);
+      setActionError('');
       try {
         if (row.kind === 'leave') {
           if (action === 'approve') await approveOwnerLeaveRequest(ownerToken, row.sourceId, remarks);
@@ -196,71 +179,56 @@ export default function LeaveLateApprovalScreen({ ownerToken, ownerName, pushTar
         } else {
           await rejectOwnerLateRequest(ownerToken, row.sourceId, remarks);
         }
-        // Why: reflect the new status immediately — don't make the user wait for the
-        // background refetch round-trip just to see the button state change.
-        setDecidedOverride({
-          ...row,
-          status: finalStatus,
-          decisionNote: action === 'reject' ? remarks : row.decisionNote,
-        });
-        const refreshedRows = await load({ silent: true });
-        const refreshedRequest = refreshedRows?.find((item) => item.id === row.id);
-        if (refreshedRequest) {
-          // Why: the action we just performed is authoritative — never let a possibly-stale
-          // refetch (e.g. server-side read timing) downgrade the status back to PENDING.
-          // Only pull supplementary fields (like the decision note) from the fresh data.
-          setDecidedOverride({
-            ...refreshedRequest,
-            status: finalStatus,
-            decisionNote: refreshedRequest.decisionNote || (action === 'reject' ? remarks : row.decisionNote) || '',
-          });
-        }
+        await load({ silent: true });
       } catch (e) {
-        setError(e.message || 'Could not update request');
+        setActionError(e.message || 'Could not update request');
       } finally {
-        setBusy(false);
+        setBusyId(null);
       }
     },
-    [ownerToken, load, busy],
+    [ownerToken, load, busyId],
   );
-
-  const displayed = decidedOverride?.id === selectedId ? decidedOverride : selected;
-
-  if (displayed) {
-    return (
-      <ApprovalDetail
-        icon={displayed.icon}
-        title={displayed.detailTitle || displayed.title}
-        subtitle={displayed.subtitle}
-        status={displayed.status}
-        staffInfo={displayed.staffInfo}
-        statCards={displayed.statCards}
-        fields={displayed.fields}
-        reason={displayed.reason}
-        decisionNote={displayed.decisionNote}
-        error={error}
-        busy={busy}
-        // Why: backend only enforces a 10-char minimum on Leave rejections (RejectLeaveRequestDTO),
-        // not Late — catch that client-side so the request never round-trips just to fail validation.
-        rejectMinLength={displayed.kind === 'leave' ? 10 : 1}
-        onApprove={() => act(displayed, 'approve')}
-        onReject={(remarks) => act(displayed, 'reject', remarks)}
-        onBack={() => {
-          setError('');
-          setDecidedOverride(null);
-          setSelectedId(null);
-        }}
-      />
-    );
-  }
 
   return (
     <View style={styles.screen}>
-      <OwnerHeader icon="checkbox-outline" title="Leave & Late" ownerName={ownerName} subtitle="Owner" />
+      <RequestsHeaderCard
+        ownerName={ownerName}
+        tabs={[
+          { id: 'late', label: 'Late', count: lateRows.filter((r) => r.status === 'PENDING').length },
+          { id: 'leave', label: 'Leave', count: leaveRows.filter((r) => r.status === 'PENDING').length },
+        ]}
+        activeTab={activeTab}
+        onChangeTab={(tab) => {
+          setActiveTab(tab);
+          setStatusFilter('pending');
+        }}
+      />
+
       <View style={styles.filterRow}>
-        <CalendarDatePicker value={dateFilter} onChange={setDateFilter} />
-        <StatusDropdown value={statusFilter} onChange={setStatusFilter} />
+        {STATUS_CHIPS.map((chip) => {
+          const active = chip.id === statusFilter;
+          return (
+            <Pressable
+              key={chip.id}
+              onPress={() => setStatusFilter(chip.id)}
+              style={[styles.chip, active && styles.chipActive]}
+            >
+              <AppText variant="body" color={active ? colors.white : colors.textPrimary} style={{ fontWeight: '600' }}>
+                {chip.label}
+              </AppText>
+            </Pressable>
+          );
+        })}
+        <View style={styles.dateFilter}>
+          <CalendarDatePicker value={dateFilter} onChange={setDateFilter} />
+        </View>
       </View>
+
+      {statusFilter === 'pending' ? (
+        <AppText variant="caption" color={colors.textSecondary} style={styles.awaiting}>
+          {pendingCount} AWAITING YOUR DECISION
+        </AppText>
+      ) : null}
 
       {lateLoadError ? (
         <View style={styles.lateLoadError}>
@@ -270,61 +238,89 @@ export default function LeaveLateApprovalScreen({ ownerToken, ownerName, pushTar
         </View>
       ) : null}
 
-      {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={colors.primary} />
+      {actionError ? (
+        <View style={styles.lateLoadError}>
+          <AppText variant="body" color={colors.errorText}>{actionError}</AppText>
         </View>
-      ) : error ? (
-        <View style={styles.center}>
-          <AppText variant="body" color={colors.errorText} style={{ textAlign: 'center' }}>
+      ) : null}
+
+      <ScrollView
+        style={styles.listScroll}
+        contentContainerStyle={styles.list}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={false} onRefresh={load} />}
+      >
+        {loading ? (
+          <ActivityIndicator size="large" color={colors.primary} style={styles.listPlaceholder} />
+        ) : error ? (
+          <AppText variant="body" color={colors.errorText} style={[styles.listPlaceholder, styles.listError]}>
             {error}
           </AppText>
-        </View>
-      ) : !visible.length ? (
-        <ScrollView
-          contentContainerStyle={styles.emptyWrap}
-          refreshControl={<RefreshControl refreshing={false} onRefresh={load} />}
-        >
+        ) : !visible.length ? (
           <EmptyState
+            style={styles.listPlaceholder}
             icon="checkbox-outline"
             message={
               rows.length
                 ? 'No requests match these filters.'
-                : 'There are no pending leave or late requests right now.'
+                : `There are no ${activeTab} requests right now.`
             }
           />
-        </ScrollView>
-      ) : (
-        <ScrollView
-          contentContainerStyle={styles.list}
-          showsVerticalScrollIndicator={false}
-          refreshControl={<RefreshControl refreshing={false} onRefresh={load} />}
-        >
-          {visible.map((row) => (
-            <ApprovalCard
+        ) : (
+          visible.map((row) => (
+            <RequestCard
               key={row.id}
-              icon={row.icon}
-              title={row.title}
-              subtitle={row.subtitle}
+              name={row.name}
+              roleTypeLabel={row.roleTypeLabel}
               status={row.status}
-              onPress={() => {
-                setError('');
-                setDecidedOverride(null);
-                setSelectedId(row.id);
-              }}
+              fields={row.cardFields}
+              reason={row.reason}
+              reasonLabel={row.kind === 'leave' ? 'Leave reason' : 'Late reason'}
+              decisionNote={row.decisionNote}
+              busy={busyId === row.id}
+              // Why: backend only enforces a 10-char minimum on Leave rejections
+              // (RejectLeaveRequestDTO), not Late.
+              rejectMinLength={row.kind === 'leave' ? 10 : 1}
+              onApprove={() => act(row, 'approve')}
+              onReject={(remarks) => act(row, 'reject', remarks)}
             />
-          ))}
-        </ScrollView>
-      )}
+          ))
+        )}
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.canvas },
-  filterRow: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.md, marginTop: spacing.md },
-  lateLoadError: { marginHorizontal: spacing.md, padding: spacing.md, borderRadius: 12, backgroundColor: colors.errorBg },
+  filterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginHorizontal: spacing.md,
+    marginTop: spacing.md,
+  },
+  dateFilter: { flexDirection: 'row', flexGrow: 1, minWidth: 132 },
+  chip: {
+    paddingHorizontal: spacing.sm + spacing.xs,
+    paddingVertical: spacing.sm + 2,
+    borderRadius: radii.pill,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...shadows.card,
+  },
+  chipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  awaiting: {
+    marginTop: spacing.sm,
+    marginHorizontal: spacing.md,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+  },
+  lateLoadError: { marginHorizontal: spacing.md, marginTop: spacing.sm, padding: spacing.md, borderRadius: 12, backgroundColor: colors.errorBg },
+  listScroll: { flex: 1 },
   list: { padding: spacing.md, gap: spacing.md, paddingBottom: spacing.xl },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  emptyWrap: { flexGrow: 1 },
+  listPlaceholder: { flex: 0, paddingVertical: spacing.lg },
+  listError: { textAlign: 'center' },
 });

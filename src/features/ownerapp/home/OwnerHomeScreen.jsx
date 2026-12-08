@@ -119,51 +119,60 @@ export default function OwnerHomeScreen({ ownerToken, ownerName, onNavigateTab }
 
   const currentSchool = schools.find((s) => s.current);
 
-  const cards = [
-    {
-      id: 'leave',
-      icon: 'checkbox-outline',
-      label: 'Leave pending',
-      count: counts.leave,
-      color: colors.primary,
-    },
+  const needsAction = [
     {
       id: 'late',
       icon: 'time-outline',
-      label: 'Late pending',
+      iconColor: colors.primary,
+      iconBg: colors.primarySoft,
+      title: 'Late requests',
+      subtitle: 'Teachers waiting for approval',
       count: counts.late,
-      color: colors.primary,
+      tab: 'leave',
     },
     {
-      id: 'salary',
-      icon: 'cash-outline',
-      label: 'Salary pending',
-      count: counts.salary,
-      color: colors.secondary,
-    },
-    {
-      id: 'advance',
-      icon: 'wallet-outline',
-      label: 'Advance pending',
-      count: counts.advance,
-      color: colors.secondary,
+      id: 'leave',
+      icon: 'calendar-outline',
+      iconColor: colors.leave,
+      iconBg: colors.leaveBg,
+      title: 'Leave requests',
+      subtitle: 'Staff leave to approve',
+      count: counts.leave,
+      tab: 'leave',
     },
     {
       id: 'scholarship',
       icon: 'school-outline',
-      label: 'Scholarship pending',
+      iconColor: colors.success,
+      iconBg: colors.successBg,
+      title: 'Scholarship',
+      subtitle: 'Applications to review',
       count: counts.scholarship,
-      color: colors.leave,
+      tab: 'scholarship',
     },
     {
-      id: 'financial',
-      icon: 'receipt-outline',
-      label: 'Financial request pending',
-      count: 0,
-      color: colors.secondary,
-      mock: true,
+      id: 'salary',
+      icon: 'cash-outline',
+      iconColor: colors.secondary,
+      iconBg: colors.secondarySoft,
+      title: 'Salary',
+      subtitle: 'Salary requests to approve',
+      count: counts.salary,
+      tab: 'salary',
+    },
+    {
+      id: 'advance',
+      icon: 'wallet-outline',
+      iconColor: colors.secondary,
+      iconBg: colors.secondarySoft,
+      title: 'Advance',
+      subtitle: 'Salary advance requests to approve',
+      count: counts.advance,
+      tab: 'salary',
     },
   ];
+
+  const pendingItems = needsAction.filter((item) => item.count > 0);
 
   return (
     <ScrollView
@@ -201,54 +210,69 @@ export default function OwnerHomeScreen({ ownerToken, ownerName, onNavigateTab }
           </View>
           <SchoolSwitcher schools={schools} onSelect={handleSwitchSchool} />
         </View>
+
+        <Pressable style={styles.todayLateCard} onPress={() => setShowTodayLate(true)} accessibilityRole="button">
+          <View style={styles.todayLateTile}>
+            <View style={styles.todayLateTileHeader}>
+              <View style={styles.todayLateIconWrap}>
+                <Ionicons name="time-outline" size={14} color={colors.errorText} />
+              </View>
+              <AppText variant="caption" color={colors.textSecondary}>Today&apos;s late</AppText>
+            </View>
+            <AppText
+              variant="heading"
+              color={todayLate.length ? colors.errorText : colors.textPrimary}
+              style={styles.todayLateValue}
+            >
+              {loading ? '—' : todayLate.length}
+            </AppText>
+          </View>
+          <View style={styles.todayLateTileDivider} />
+          <View style={styles.todayLateTile}>
+            <AppText variant="caption" color={colors.textSecondary} numberOfLines={2}>
+              Staff and teachers marked late today
+            </AppText>
+            <AppText
+              variant="label"
+              color={todayLate.length ? colors.errorText : colors.textPrimary}
+              style={styles.todayLateStatus}
+            >
+              {loading ? '—' : todayLate.length ? `${todayLate.length} marked late` : 'Everyone is on time'}
+            </AppText>
+          </View>
+        </Pressable>
       </LinearGradient>
 
-      <AppText variant="label" style={{ marginHorizontal: spacing.md, marginTop: spacing.sm }}>
-        Today&apos;s pending approvals
-      </AppText>
-
-      <View style={styles.cardsWrap}>
-        {cards.map((card) => {
-          const targetTab = card.id === 'leave' || card.id === 'late'
-            ? 'leave'
-            : card.id === 'scholarship' ? 'scholarship' : 'salary';
-          const CardComponent = card.mock ? View : Pressable;
-          return (
-          <CardComponent
-            key={card.id}
-            style={styles.statCard}
-            {...(!card.mock ? {
-              onPress: () => onNavigateTab?.(targetTab),
-              accessibilityRole: 'button',
-              accessibilityLabel: `${card.label}: ${card.count}. Open approvals`,
-            } : {})}
-          >
-            <View style={styles.statCardTop}>
-              <Ionicons name={card.icon} size={20} color={card.color} />
-              {!card.mock ? <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} /> : null}
-            </View>
-            <AppText variant="title" style={styles.statValue}>
-              {loading ? '—' : card.count}
-            </AppText>
-            <AppText variant="caption" color={colors.textSecondary} style={styles.statLabel}>
-              {card.label}
-            </AppText>
-          </CardComponent>
-          );
-        })}
-      </View>
-
-      <Pressable style={styles.todayLateCard} onPress={() => setShowTodayLate(true)} accessibilityRole="button">
-        <View style={[styles.lateIconWrap, { backgroundColor: colors.errorBg }]}>
-          <Ionicons name="time-outline" size={22} color={colors.errorText} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <AppText variant="subtitle" style={{ fontWeight: '700' }}>Today&apos;s late</AppText>
-          <AppText variant="caption" color={colors.textSecondary}>Staff and teachers marked late today</AppText>
-        </View>
-        <AppText variant="heading" style={{ color: colors.errorText }}>{loading ? '—' : todayLate.length}</AppText>
-        <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
-      </Pressable>
+      {pendingItems.length > 0 ? (
+        <>
+          <AppText variant="label" style={styles.sectionLabel}>Needs action</AppText>
+          <View style={styles.rowsWrap}>
+            {pendingItems.map((item) => (
+              <Pressable
+                key={item.id}
+                style={styles.actionRow}
+                onPress={() => onNavigateTab?.(item.tab)}
+                accessibilityRole="button"
+                accessibilityLabel={`${item.title}: ${item.count}. Open approvals`}
+              >
+                <View style={[styles.actionIconWrap, { backgroundColor: item.iconBg }]}>
+                  <Ionicons name={item.icon} size={20} color={item.iconColor} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <AppText variant="body" style={{ fontWeight: '700' }}>{item.title}</AppText>
+                  <AppText variant="caption" color={colors.textSecondary}>{item.subtitle}</AppText>
+                </View>
+                <View style={styles.countBadge}>
+                  <AppText variant="caption" style={{ color: colors.white, fontWeight: '700' }}>
+                    {item.count}
+                  </AppText>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+              </Pressable>
+            ))}
+          </View>
+        </>
+      ) : null}
     </ScrollView>
   );
 }
@@ -257,14 +281,14 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.canvas },
   content: { paddingBottom: spacing.xl, gap: spacing.md },
   header: {
-    minHeight: 180,
     marginHorizontal: spacing.md,
     marginTop: spacing.md,
     paddingHorizontal: spacing.md,
     paddingTop: spacing.md,
-    paddingBottom: spacing.lg,
+    paddingBottom: spacing.md,
     borderRadius: radii.xl,
     overflow: 'hidden',
+    gap: spacing.md,
     ...shadows.hero,
   },
   circleLarge: {
@@ -285,7 +309,7 @@ const styles = StyleSheet.create({
     bottom: -36,
     left: -28,
   },
-  headerTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.md },
+  headerTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   greeting: { flex: 1, fontSize: 28, lineHeight: 34 },
   ownerCard: {
     flexDirection: 'row',
@@ -306,33 +330,52 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.white,
   },
-  cardsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-  },
-  statCard: {
-    width: '48%',
-    flexGrow: 1,
-    backgroundColor: colors.white,
-    borderRadius: radii.lg,
-    padding: spacing.md,
-    gap: spacing.xs,
-    ...shadows.card,
-  },
-  statValue: { color: colors.textPrimary, fontWeight: '700' },
-  statCardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  statLabel: { fontSize: 12 },
-  todayLateCard: {
+  sectionLabel: { marginHorizontal: spacing.md },
+  rowsWrap: { paddingHorizontal: spacing.md, gap: spacing.sm },
+  actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    marginHorizontal: spacing.md,
-    padding: spacing.md,
     backgroundColor: colors.white,
     borderRadius: radii.lg,
+    padding: spacing.md,
     ...shadows.card,
   },
-  lateIconWrap: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  actionIconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  countBadge: {
+    minWidth: 26,
+    height: 26,
+    paddingHorizontal: 6,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary,
+  },
+  todayLateCard: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    padding: spacing.md,
+    borderRadius: radii.lg,
+    backgroundColor: colors.white,
+    ...shadows.card,
+  },
+  todayLateTile: { flex: 1, justifyContent: 'center', gap: 2 },
+  todayLateTileHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  todayLateIconWrap: {
+    width: 22,
+    height: 22,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.errorBg,
+  },
+  todayLateValue: { fontSize: 26, lineHeight: 32, marginTop: 2 },
+  todayLateStatus: { marginTop: 2 },
+  todayLateTileDivider: { width: 1, backgroundColor: colors.border, marginHorizontal: spacing.md },
 });

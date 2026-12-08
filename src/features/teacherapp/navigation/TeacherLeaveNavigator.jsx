@@ -11,8 +11,15 @@ import LateReasonScreen from '../lateReason/LateReasonScreen';
 import LeaveDetailScreen from '../leaveDetail/LeaveDetailScreen';
 import TeacherMoreScreen from '../more/TeacherMoreScreen';
 import MyLeavesScreen from '../myLeaves/MyLeavesScreen';
-import { fetchTeacherPendingNotificationAcks } from '../api/teacherApi';
-import TeacherNotificationAckDialog from '../push/TeacherNotificationAckDialog';
+import {
+  fetchTeacherPendingNotificationAcks,
+  fetchTeacherPendingNotificationSummary,
+  fetchTeacherNotificationInbox,
+  markTeacherNotificationPopupShown,
+  markTeacherNotificationRead,
+  remindTeacherNotificationLater,
+} from '../api/teacherApi';
+import NotificationActionDialog from '../../../components/common/NotificationActionDialog';
 import TeacherPushRegistrar from '../push/TeacherPushRegistrar';
 import {
   teacherAckTargetFromPendingRow,
@@ -35,6 +42,7 @@ export default function TeacherLeaveNavigator({ // KAN-28 | Teacher App Module R
   teacherToken,
   staffName,
   designation,
+  joiningDate,
   phone,
   canTrip,
   onSwitchToTrip,
@@ -47,51 +55,58 @@ export default function TeacherLeaveNavigator({ // KAN-28 | Teacher App Module R
   const [stack, setStack] = useState('main');
   const [leaveId, setLeaveId] = useState(null);
   const [lateAttendanceDate, setLateAttendanceDate] = useState(null);
-  // Why: action-required pushes show Mark as read / Remind me later first
-  const [ackNotification, setAckNotification] = useState(null);
-  // Why: drives the Notice bell shake + red dot until the teacher opens it
-  const [hasUnreadNotice, setHasUnreadNotice] = useState(false);
-  // Why: session memory — after Mark as read, never reopen that popup (any type)
-  const dismissedAckIdsRef = useRef(new Set());
-
-  const isDismissedAck = useCallback((notificationId) => {
-    if (notificationId == null) return false;
-    return dismissedAckIdsRef.current.has(String(notificationId));
-  }, []);
-
-  const rememberDismissedAck = useCallback((notificationId) => {
-    if (notificationId == null) return;
-    dismissedAckIdsRef.current.add(String(notificationId));
-  }, []);
-
-  // Why: Mark as read → status READ; never reopen that popup from stale FCM / tray tap
-  const showAckIfStillPending = useCallback(
-    async (candidate) => {
-      if (!teacherToken || !candidate?.actionRequired || !candidate.notificationId) {
-        return;
+  const [notificationQueue, setNotificationQueue] = useState([]);
+  const [notificationBusy, setNotificationBusy] = useState(false);
+  const [notificationError, setNotificationError] = useState('');
+  const [unreadCount, setUnreadCount] = useState(0);
+  const shownIdsRef = useRef(new Set());
+  const pendingLoadVersionRef = useRef(0);
+  const loadPendingNotifications = useCallback(async () => {
+    if (!teacherToken) return;
+    const version = ++pendingLoadVersionRef.current;
+    // Why: these three calls must not be all-or-nothing — if /inbox or /summary hiccups,
+    // the popup (driven only by /pending-ack) must still show. Promise.all previously
+    // threw away a successful pending-ack fetch whenever either of the other two failed.
+    const [ackResult, countResult, inboxResult] = await Promise.allSettled([
+      fetchTeacherPendingNotificationAcks(teacherToken),
+      fetchTeacherPendingNotificationSummary(teacherToken),
+      fetchTeacherNotificationInbox(teacherToken),
+    ]);
+    if (version !== pendingLoadVersionRef.current) return;
+    if (ackResult.status === 'rejected') {
+      console.warn('[teacher-notifications] pending-ack fetch failed', ackResult.reason);
+    }
+    if (countResult.status === 'fulfilled') {
+      setUnreadCount(Number(countResult.value) || 0);
+    } else {
+      console.warn('[teacher-notifications] summary fetch failed', countResult.reason);
+    }
+    const rows = ackResult.status === 'fulfilled' ? ackResult.value : null;
+    const inbox = inboxResult.status === 'fulfilled' ? inboxResult.value : null;
+    if (inboxResult.status === 'rejected') {
+      console.warn('[teacher-notifications] inbox fetch failed', inboxResult.reason);
+    }
+    if (rows == null) return;
+    const incoming = (Array.isArray(rows) ? rows : []).map(teacherAckTargetFromPendingRow).filter(Boolean);
+    // Why: when the inbox call itself failed, we cannot tell whether the currently-shown
+    // popup is still unread — keep it visible rather than guessing it was resolved.
+    const unreadIds = inbox == null
+      ? null
+      : new Set((Array.isArray(inbox) ? inbox : [])
+          .filter((row) => !['READ', 'STOPPED'].includes(String(row.status || '').toUpperCase()))
+          .map((row) => String(row.notificationId)));
+    setNotificationQueue((current) => {
+      const active = current[0];
+      const byId = new Map();
+      if (active && (unreadIds === null || unreadIds.has(String(active.notificationId)))) {
+        byId.set(String(active.notificationId), active);
       }
-      if (isDismissedAck(candidate.notificationId)) {
-        return;
-      }
-      try {
-        const rows = await fetchTeacherPendingNotificationAcks(teacherToken);
-        const openRows = (Array.isArray(rows) ? rows : []).filter(
-          (row) => !isDismissedAck(row.notificationId),
-        );
-        setHasUnreadNotice(openRows.length > 0);
-        const stillPending = openRows.some(
-          (row) => String(row.notificationId) === String(candidate.notificationId),
-        );
-        if (!stillPending) return;
-        setAckNotification((prev) => prev ?? candidate);
-      } catch {
-        // Why: offline — do not force a dialog that may already be marked read
-      }
-    },
-    [teacherToken, isDismissedAck],
-  );
+      incoming.forEach((item) => byId.set(String(item.notificationId), item));
+      return [...byId.values()].sort((a, b) => Number(a.notificationId) - Number(b.notificationId));
+    });
+  }, [teacherToken]);
 
-  // Why: FCM tap — dialog when actionRequired; otherwise open Late/Notice
+  // Why: FCM tap — show the same server-backed ack popup as app-open; otherwise open Late/Notice
   useEffect(() => {
     if (!deepLinkTarget) return;
     const target =
@@ -99,9 +114,10 @@ export default function TeacherLeaveNavigator({ // KAN-28 | Teacher App Module R
         ? { screen: deepLinkTarget, actionRequired: false }
         : deepLinkTarget;
 
-    if (target.actionRequired && target.notificationId) {
-      // Why: reject/cancel/late-pending need explicit ack or snooze (skip if already READ)
-      void showAckIfStillPending(target);
+    if (target.notificationSummary || target.actionRequired || target.notificationId) {
+      // Reconcile the tapped push with the persisted notification queue.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      void loadPendingNotifications();
       onDeepLinkConsumed?.();
       return;
     }
@@ -114,77 +130,105 @@ export default function TeacherLeaveNavigator({ // KAN-28 | Teacher App Module R
       setStack('main');
     }
     onDeepLinkConsumed?.();
-  }, [deepLinkTarget, onDeepLinkConsumed, showAckIfStillPending]);
+  }, [deepLinkTarget, onDeepLinkConsumed, loadPendingNotifications]);
 
-  // Why: mount + resume — show first pending ack if none open
-  const loadPendingAck = useCallback(async () => {
-    if (!teacherToken) return;
+  const activeNotification = notificationQueue[0] || null;
+
+  const markNotificationAsRead = useCallback(async () => {
+    // Why: Mark as read applies to every notification the popup is currently showing —
+    // just the one for a single-notification popup, or all of them for the "You have N
+    // notifications" count popup (count === notificationQueue.length in both cases).
+    const targets = notificationQueue;
+    if (!targets.length) return;
+    setNotificationBusy(true);
+    setNotificationError('');
     try {
-      const rows = await fetchTeacherPendingNotificationAcks(teacherToken);
-      const openRows = (Array.isArray(rows) ? rows : []).filter(
-        (row) => !isDismissedAck(row.notificationId),
+      const results = await Promise.allSettled(
+        targets.map((item) => markTeacherNotificationRead(teacherToken, item.notificationId)),
       );
-      setHasUnreadNotice(openRows.length > 0);
-      if (openRows.length === 0) return;
-      const target = teacherAckTargetFromPendingRow(openRows[0]);
-      if (!target) return;
-      // Why: do not replace a dialog already on screen
-      setAckNotification((prev) => prev ?? target);
-    } catch {
-      // Why: offline / soft fail — home banner still covers late reason
+      const markedIds = new Set(
+        results
+          .map((result, index) => (result.status === 'fulfilled' ? String(targets[index].notificationId) : null))
+          .filter(Boolean),
+      );
+      setNotificationQueue((current) => current.filter((item) => !markedIds.has(String(item.notificationId))));
+      setUnreadCount((current) => Math.max(0, current - markedIds.size));
+      setTab('notice');
+      setStack('main');
+      if (markedIds.size < targets.length) {
+        setNotificationError('Some notifications could not be marked as read');
+      }
+      void loadPendingNotifications();
+    } catch (error) {
+      setNotificationError(error?.message || 'Could not mark as read');
+    } finally {
+      setNotificationBusy(false);
     }
-  }, [teacherToken, isDismissedAck]);
+  }, [notificationQueue, loadPendingNotifications, teacherToken]);
 
-  // Why: after Mark as read / Remind me later — open the next pending push immediately
-  const openNextPendingAck = useCallback(
-    async (result) => {
-      if (result?.markedRead && result.notificationId != null) {
-        rememberDismissedAck(result.notificationId);
+  const remindNotificationLater = useCallback(async () => {
+    // Why: Remind me later applies to every notification the popup is currently showing —
+    // just the one for a single-notification popup, or all of them for the "You have N
+    // notifications" count popup — same bulk rule as markNotificationAsRead.
+    const targets = notificationQueue;
+    if (!targets.length) return;
+    setNotificationBusy(true);
+    setNotificationError('');
+    try {
+      const results = await Promise.allSettled(
+        targets.map((item) => remindTeacherNotificationLater(teacherToken, item.notificationId)),
+      );
+      const remindedIds = new Set(
+        results
+          .map((result, index) => (result.status === 'fulfilled' ? String(targets[index].notificationId) : null))
+          .filter(Boolean),
+      );
+      setNotificationQueue((current) => current.filter((item) => !remindedIds.has(String(item.notificationId))));
+      if (remindedIds.size < targets.length) {
+        setNotificationError('Some reminders could not be scheduled');
       }
-      setAckNotification(null);
-      if (!teacherToken) return;
-      try {
-        const rows = await fetchTeacherPendingNotificationAcks(teacherToken);
-        const openRows = (Array.isArray(rows) ? rows : []).filter(
-          (row) => !isDismissedAck(row.notificationId) && String(row.notificationId) !== String(result?.notificationId ?? ''),
-        );
-        setHasUnreadNotice(openRows.length > 0);
-        if (openRows.length === 0) return;
-        const target = teacherAckTargetFromPendingRow(openRows[0]);
-        if (target) setAckNotification(target);
-      } catch {
-        // Why: soft fail — user can reopen app later for remaining acks
-      }
-    },
-    [teacherToken, isDismissedAck, rememberDismissedAck],
-  );
+      void loadPendingNotifications();
+    } catch (error) {
+      setNotificationError(error?.message || 'Could not schedule the reminder');
+    } finally {
+      setNotificationBusy(false);
+    }
+  }, [notificationQueue, loadPendingNotifications, teacherToken]);
+
+  useEffect(() => {
+    const id = activeNotification?.notificationId;
+    if (!id || shownIdsRef.current.has(String(id))) return;
+    shownIdsRef.current.add(String(id));
+    markTeacherNotificationPopupShown(teacherToken, id).catch(() => {
+      shownIdsRef.current.delete(String(id));
+    });
+  }, [activeNotification?.notificationId, teacherToken]);
 
   useEffect(() => {
     if (!teacherToken) return undefined;
-    let cancelled = false;
-    (async () => {
-      if (!cancelled) await loadPendingAck();
-    })();
+    // State is updated only after the API requests settle.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadPendingNotifications();
 
     const appSub = AppState.addEventListener('change', (next) => {
-      if (next === 'active') loadPendingAck();
+      if (next === 'active') loadPendingNotifications();
     });
     // Why: reminder FCM while app is open — only if still PENDING on server
     const pushSub = Notifications.addNotificationReceivedListener((event) => {
       const target = teacherPushTargetFromNotificationContent(
         event?.request?.content,
       );
-      if (target?.actionRequired && target.notificationId) {
-        void showAckIfStillPending(target);
+      if (target?.notificationId || target?.notificationSummary) {
+        void loadPendingNotifications();
       }
     });
 
     return () => {
-      cancelled = true;
+      pendingLoadVersionRef.current += 1;
       appSub.remove();
       pushSub.remove();
     };
-  }, [teacherToken, loadPendingAck, showAckIfStillPending]);
+  }, [teacherToken, loadPendingNotifications]);
 
   // Why: Android system Back must leave Late/Detail stack on first press
   useEffect(() => {
@@ -195,6 +239,20 @@ export default function TeacherLeaveNavigator({ // KAN-28 | Teacher App Module R
     });
     return () => sub.remove();
   }, [stack]);
+
+  // Why: keep the app open until the current notification has an explicit choice.
+  useEffect(() => {
+    if (notificationQueue.length > 0) {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
+      return () => sub.remove();
+    }
+    if (stack !== 'main' || tab !== 'attendance') return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      BackHandler.exitApp();
+      return true;
+    });
+    return () => sub.remove();
+  }, [stack, tab, notificationQueue.length]);
 
   const navigation = {
     navigate: (name, params) => {
@@ -221,9 +279,6 @@ export default function TeacherLeaveNavigator({ // KAN-28 | Teacher App Module R
     },
   };
 
-  // Why: stays on every tab until Mark as read / Remind me later; Late stack can open under it
-  const ackVisible = Boolean(ackNotification) && stack === 'main';
-
   return (
     <View style={styles.fill}>
       <StatusBar style="dark" translucent={false} backgroundColor={colors.canvas} />
@@ -243,7 +298,7 @@ export default function TeacherLeaveNavigator({ // KAN-28 | Teacher App Module R
                 setStack('main');
               }}
               onSubmitted={() => {
-                void openNextPendingAck({ markedRead: false });
+                void loadPendingNotifications();
               }}
             />
           ) : null}
@@ -259,9 +314,8 @@ export default function TeacherLeaveNavigator({ // KAN-28 | Teacher App Module R
           {stack === 'main' && tab === 'home' ? (
             <TeacherHomeScreen
               teacherToken={teacherToken}
-              canTrip={canTrip}
-              onSwitchToTrip={onSwitchToTrip}
               onOpenMore={() => setTab('more')}
+              unreadCount={unreadCount}
               navigation={navigation}
             />
           ) : null}
@@ -273,7 +327,12 @@ export default function TeacherLeaveNavigator({ // KAN-28 | Teacher App Module R
             />
           ) : null}
           {stack === 'main' && tab === 'apply' ? (
-            <RequestLeaveScreen teacherToken={teacherToken} navigation={navigation} />
+            <RequestLeaveScreen
+              teacherToken={teacherToken}
+              navigation={navigation}
+              staffName={staffName}
+              designation={designation}
+            />
           ) : null}
           {stack === 'main' && tab === 'notice' ? (
             <MyLeavesScreen
@@ -281,12 +340,14 @@ export default function TeacherLeaveNavigator({ // KAN-28 | Teacher App Module R
               staffName={staffName}
               designation={designation}
               navigation={navigation}
+              onUnreadCountChange={setUnreadCount}
             />
           ) : null}
           {stack === 'main' && tab === 'more' ? (
             <TeacherMoreScreen
               staffName={staffName}
               designation={designation}
+              joiningDate={joiningDate}
               phone={phone}
               canTrip={canTrip}
               onSwitchToTrip={onSwitchToTrip}
@@ -300,19 +361,22 @@ export default function TeacherLeaveNavigator({ // KAN-28 | Teacher App Module R
             activeTab={tab}
             onChange={setTab}
             bottomInset={insets.bottom}
-            tabsLocked={false}
-            unreadTabs={{ notice: hasUnreadNotice }}
+            tabsLocked={notificationQueue.length > 0}
+            unreadTabs={{ notice: unreadCount > 0 }}
+            unreadCounts={{ notice: unreadCount }}
           />
         ) : null}
       </View>
-      {/* Why: Mark as read / Remind me later for reject, cancel, late-pending */}
-      <TeacherNotificationAckDialog
-        visible={ackVisible}
-        teacherToken={teacherToken}
-        notification={ackNotification}
-        onDone={(result) => {
-          void openNextPendingAck(result);
-        }}
+      <NotificationActionDialog
+        key={activeNotification?.notificationId || 'no-notification'}
+        visible={Boolean(activeNotification)}
+        notification={activeNotification}
+        queuePosition={1}
+        queueLength={notificationQueue.length}
+        busy={notificationBusy}
+        error={notificationError}
+        onMarkAsRead={() => void markNotificationAsRead()}
+        onRemindLater={() => void remindNotificationLater()}
       />
     </View>
   );

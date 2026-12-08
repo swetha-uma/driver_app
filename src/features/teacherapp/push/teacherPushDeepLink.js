@@ -3,6 +3,7 @@ export const TEACHER_PUSH_LATE_REASON = 'LATE_REASON';
 export const TEACHER_PUSH_LATE_STATUS = 'LATE_STATUS';
 export const TEACHER_PUSH_LEAVE_STATUS = 'LEAVE_STATUS';
 export const TEACHER_PUSH_PAYROLL_LOP = 'PAYROLL_LOP';
+export const TEACHER_PUSH_SUBSTITUTE_ASSIGNED = 'SUBSTITUTE_ASSIGNED';
 
 /**
  * Android channel — must match TeacherAppPushService.ANDROID_CHANNEL_ID.
@@ -29,14 +30,9 @@ export function consumePendingTeacherPushDeepLink() {
 export function teacherPushScreenFromType(type) {
   const normalized = String(type || '').trim().toUpperCase();
   if (normalized === TEACHER_PUSH_LATE_REASON) return 'lateReason';
-  if (
-    normalized === TEACHER_PUSH_LATE_STATUS
-    || normalized === TEACHER_PUSH_LEAVE_STATUS
-    || normalized === TEACHER_PUSH_PAYROLL_LOP
-  ) {
-    return 'notice';
-  }
-  return null;
+  // Any other action-required teacher notification uses the generic Notice
+  // destination. This keeps new message types eligible for the app-open ack flow.
+  return normalized ? 'notice' : null;
 }
 
 /**
@@ -44,6 +40,14 @@ export function teacherPushScreenFromType(type) {
  * Why: actionRequired=true → Mark as read / Remind me later first.
  */
 export function teacherPushTargetFromData(data) {
+  if (String(data?.notificationSummary || '').toLowerCase() === 'teacher') {
+    return {
+      screen: 'notice',
+      notificationSummary: true,
+      actionRequired: true,
+      notificationId: null,
+    };
+  }
   const type = String(data?.type || '').trim().toUpperCase();
   const screen = teacherPushScreenFromType(type);
   if (!screen) return null;
@@ -79,6 +83,7 @@ export function teacherAckTargetFromPendingRow(row) {
     refId: row.refId != null ? String(row.refId) : null,
     type,
     actionRequired: true,
+    reminderDue: Boolean(row.reminderDue),
     title: row.title ? String(row.title) : '',
     body: row.body ? String(row.body) : '',
   };

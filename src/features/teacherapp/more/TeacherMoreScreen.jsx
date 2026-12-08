@@ -1,5 +1,5 @@
 ﻿import { useEffect, useRef, useState } from 'react';
-import { Animated, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Animated, Linking, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 
@@ -69,36 +69,53 @@ function LogoutModal({ visible, onCancel, onConfirm }) {
   );
 }
 
-/** Parent My Child–style staff profile: gradient header + label/value rows. */
-function StaffDetailsScreen({ staffName, designation, phone, onBack }) {
+function formatJoiningDate(iso) {
+  if (!iso) return '—';
+  const d = new Date(`${String(iso).slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function experienceLabel(iso) {
+  if (!iso) return '—';
+  const start = new Date(`${String(iso).slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(start.getTime())) return '—';
+  const now = new Date();
+  let months = (now.getFullYear() - start.getFullYear()) * 12 + (now.getMonth() - start.getMonth());
+  if (now.getDate() < start.getDate()) months -= 1;
+  if (months < 0) months = 0;
+  const years = Math.floor(months / 12);
+  const remMonths = months % 12;
+  if (years === 0 && remMonths === 0) return 'Joined this month';
+  const parts = [];
+  if (years > 0) parts.push(`${years} yr${years === 1 ? '' : 's'}`);
+  if (remMonths > 0) parts.push(`${remMonths} mo${remMonths === 1 ? '' : 's'}`);
+  return parts.join(' ');
+}
+
+/** One overlapping profile card + grouped icon detail rows, same layout as the Owner app. */
+function StaffDetailsScreen({ staffName, designation, joiningDate, phone, onBack }) {
   const initial = (staffName || 'S').trim().charAt(0).toUpperCase();
-  const rows = [
-    { label: 'Name', value: staffName || '—' },
-    { label: 'Designation', value: designation || '—' },
-    { label: 'Phone', value: phone || '—' },
+  const workRows = [
+    { label: 'Designation', value: designation || '—', icon: 'briefcase-outline' },
+    { label: 'Joining date', value: formatJoiningDate(joiningDate), icon: 'calendar-outline' },
+    { label: 'Experience', value: experienceLabel(joiningDate), icon: 'ribbon-outline' },
   ];
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.detailsContent} showsVerticalScrollIndicator={false}>
-      <LinearGradient
-        colors={[colors.heroTop, colors.primary]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={styles.detailsHeader}
-      >
-        <View pointerEvents="none" style={styles.headerGlow} />
-        <View style={styles.detailsHeaderTop}>
+      <View style={styles.profileCard}>
+        <View style={styles.detailsHeader}>
           <Pressable onPress={onBack} style={styles.detailsBack} accessibilityRole="button" accessibilityLabel="Back">
-            <Ionicons name="arrow-back" size={22} color={colors.white} />
+            <Ionicons name="chevron-back" size={20} color={colors.white} />
           </Pressable>
-          <Ionicons name="person-outline" size={28} color={colors.white} />
           <AppText variant="heading" color={colors.white} style={styles.detailsTitle}>
             Staff details
           </AppText>
         </View>
-        <View style={styles.staffCard}>
-          <View style={styles.avatar}>
-            <AppText variant="title" color={colors.primary}>
+        <View style={styles.profileRow}>
+          <View style={styles.profileAvatar}>
+            <AppText variant="title" color={colors.primary} style={{ fontWeight: '700' }}>
               {initial}
             </AppText>
           </View>
@@ -106,45 +123,63 @@ function StaffDetailsScreen({ staffName, designation, phone, onBack }) {
             <AppText variant="subtitle" color={colors.white} style={{ fontWeight: '700' }}>
               {staffName || 'Staff'}
             </AppText>
-            <AppText variant="caption" color={colors.onPrimaryMuted}>
-              {designation || 'Staff'}
-            </AppText>
-            <AppText variant="caption" color={colors.onPrimaryMuted}>
-              {phone || ''}
-            </AppText>
+            <View style={styles.rolePill}>
+              <AppText variant="caption" style={styles.rolePillText}>
+                {designation || 'Staff'}
+              </AppText>
+            </View>
           </View>
         </View>
-      </LinearGradient>
-
-      <View style={styles.profileCard}>
-        <View style={styles.profileAvatar}>
-          <AppText variant="display" color={colors.primary}>
-            {initial}
-          </AppText>
-        </View>
-        <AppText variant="title" style={{ marginTop: spacing.md }}>
-          {staffName || 'Staff'}
-        </AppText>
-        <AppText variant="caption" color={colors.textSecondary}>
-          {designation || 'Staff'}
-        </AppText>
       </View>
 
+      <AppText variant="caption" style={styles.sectionGroupLabel}>WORK</AppText>
       <View style={styles.detailRowsCard}>
-        {rows.map((row, index) => (
+        {workRows.map((row, index) => (
           <View
             key={row.label}
-            style={[styles.detailRow, index === rows.length - 1 && styles.detailRowLast]}
+            style={[styles.detailRow, index === workRows.length - 1 && styles.detailRowLast]}
           >
-            <AppText variant="body" color={colors.textSecondary} style={styles.detailLabel}>
-              {row.label}
-            </AppText>
-            <AppText variant="body" style={styles.detailValue}>
-              {row.value}
-            </AppText>
+            <View style={styles.detailIcon}>
+              <Ionicons name={row.icon} size={18} color={colors.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <AppText variant="caption" color={colors.textSecondary}>
+                {row.label}
+              </AppText>
+              <AppText variant="body" style={styles.detailValue}>
+                {row.value}
+              </AppText>
+            </View>
           </View>
         ))}
-        <AppText variant="body" color={colors.textSecondary} style={styles.lockedNote}>
+      </View>
+
+      <AppText variant="caption" style={styles.sectionGroupLabel}>CONTACT</AppText>
+      <View style={styles.detailRowsCard}>
+        <View style={[styles.detailRow, styles.detailRowLast]}>
+          <View style={styles.detailIcon}>
+            <Ionicons name="call-outline" size={18} color={colors.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <AppText variant="caption" color={colors.textSecondary}>Phone</AppText>
+            <AppText variant="body" style={styles.detailValue}>{phone || '—'}</AppText>
+          </View>
+          {phone ? (
+            <Pressable
+              onPress={() => Linking.openURL(`tel:${phone}`)}
+              style={styles.callBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Call"
+            >
+              <Ionicons name="call" size={18} color={colors.white} />
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+
+      <View style={styles.lockedCard}>
+        <Ionicons name="lock-closed-outline" size={16} color={colors.textSecondary} />
+        <AppText variant="caption" color={colors.textSecondary} style={{ flex: 1 }}>
           Official records are managed by the school and cannot be edited here.
         </AppText>
       </View>
@@ -156,6 +191,7 @@ function StaffDetailsScreen({ staffName, designation, phone, onBack }) {
 export default function TeacherMoreScreen({
   staffName,
   designation,
+  joiningDate,
   phone,
   canTrip,
   onSwitchToTrip,
@@ -173,6 +209,7 @@ export default function TeacherMoreScreen({
       <StaffDetailsScreen
         staffName={staffName}
         designation={designation}
+        joiningDate={joiningDate}
         phone={phone}
         onBack={() => setMenu(null)}
       />
@@ -279,14 +316,10 @@ const styles = StyleSheet.create({
     ...shadows.hero,
   },
   detailsHeader: {
-    minHeight: 220,
-    marginHorizontal: spacing.md,
-    marginTop: spacing.md,
-    padding: spacing.md,
-    paddingBottom: spacing.lg,
-    borderRadius: radii.xl,
-    overflow: 'hidden',
-    ...shadows.hero,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginBottom: spacing.md,
   },
   headerGlow: {
     position: 'absolute',
@@ -298,21 +331,15 @@ const styles = StyleSheet.create({
     backgroundColor: colors.heroCircle,
   },
   headerTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.md },
-  detailsHeaderTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginBottom: spacing.md,
-  },
   headerTitle: { fontSize: 30, lineHeight: 36 },
-  detailsTitle: { flex: 1, fontSize: 28, lineHeight: 34 },
+  detailsTitle: { fontSize: 20, fontWeight: '700' },
   detailsBack: {
-    width: 48,
-    height: 48,
-    borderRadius: radii.md,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.heroBadge,
+    backgroundColor: 'rgba(255,255,255,0.2)',
   },
   staffCard: {
     flexDirection: 'row',
@@ -334,39 +361,86 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
   },
   profileCard: {
-    alignItems: 'center',
     marginHorizontal: spacing.md,
-    padding: spacing.lg,
-    borderRadius: radii.lg,
-    backgroundColor: colors.white,
+    marginTop: spacing.md,
+    padding: spacing.md,
+    borderRadius: radii.xl,
+    backgroundColor: colors.primary,
     ...shadows.card,
   },
+  profileRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
   profileAvatar: {
-    width: 120,
-    height: 120,
-    borderRadius: radii.lg,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.primarySoft,
+    backgroundColor: colors.white,
+  },
+  rolePill: {
+    alignSelf: 'flex-start',
+    marginTop: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+    borderRadius: radii.pill,
+    backgroundColor: 'rgba(255,255,255,0.22)',
+  },
+  rolePillText: { color: colors.white, fontWeight: '700' },
+  sectionGroupLabel: {
+    marginHorizontal: spacing.md,
+    marginTop: spacing.md,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    color: colors.textSecondary,
   },
   detailRowsCard: {
     marginHorizontal: spacing.md,
+    marginTop: spacing.sm,
     paddingHorizontal: spacing.md,
-    borderRadius: radii.lg,
+    borderRadius: radii.xl,
     backgroundColor: colors.white,
     ...shadows.card,
+  },
+  callBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary,
   },
   detailRow: {
     minHeight: 59,
     flexDirection: 'row',
     alignItems: 'center',
+    gap: spacing.sm,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
   detailRowLast: { borderBottomWidth: 0 },
-  detailLabel: { flex: 1 },
-  detailValue: { flex: 1, textAlign: 'right', fontWeight: '700', color: colors.textPrimary },
-  lockedNote: { paddingVertical: spacing.md },
+  detailIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primarySoft,
+  },
+  detailValue: { fontWeight: '700', color: colors.textPrimary },
+  lockedCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginHorizontal: spacing.md,
+    marginTop: spacing.md,
+    padding: spacing.md,
+    borderRadius: radii.lg,
+    backgroundColor: colors.canvas,
+  },
   menuList: { paddingHorizontal: spacing.md, gap: spacing.md },
   menuRow: {
     minHeight: 96,

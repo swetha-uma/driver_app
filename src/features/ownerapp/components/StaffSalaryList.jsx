@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import AppText from '../../../components/common/AppText';
 import { colors } from '../../../theme/colors';
@@ -14,7 +14,8 @@ function formatMoney(value) {
 export default function StaffSalaryList({ lines, totalGross, loading, title = 'Salary heads' }) {
   if (loading) {
     return (
-      <View style={styles.card}>
+      <View style={[styles.card, styles.loadingCard]}>
+        <ActivityIndicator size="small" color={colors.primary} />
         <AppText variant="body" color={colors.textSecondary}>Loading salary heads…</AppText>
       </View>
     );
@@ -48,12 +49,18 @@ export default function StaffSalaryList({ lines, totalGross, loading, title = 'S
 }
 
 const styles = StyleSheet.create({
-  wrap: { marginHorizontal: spacing.md, gap: spacing.sm },
+  wrap: { gap: spacing.sm },
   card: {
     backgroundColor: colors.white,
-    borderRadius: radii.lg,
+    borderRadius: radii.xl,
     paddingHorizontal: spacing.md,
     ...shadows.card,
+  },
+  loadingCard: {
+    paddingVertical: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
   },
   row: {
     minHeight: 44,

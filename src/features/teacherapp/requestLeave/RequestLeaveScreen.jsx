@@ -53,6 +53,60 @@ function monthLabel(year, monthIndex) {
   return new Date(year, monthIndex, 1).toLocaleString(undefined, { month: 'long', year: 'numeric' });
 }
 
+function formatDisplayDate(iso) {
+  const d = parseIso(iso);
+  if (!d) return 'Pick date';
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function daysBetweenInclusive(fromIso, toIso) {
+  const a = parseIso(fromIso);
+  const b = parseIso(toIso);
+  if (!a || !b) return 0;
+  return Math.max(0, Math.round((b.getTime() - a.getTime()) / 86400000) + 1);
+}
+
+/** Bottom sheet — one row per leave type with its balance + a radio. */
+function LeaveTypeSheet({ visible, types, balances, selectedId, onClose, onSelect }) {
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={styles.sheetWrap}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View style={styles.sheetCard}>
+          <View style={styles.sheetHandle} />
+          <AppText variant="title" style={styles.sheetTitle}>
+            Select leave type
+          </AppText>
+          {types.map((t) => {
+            const left = balances.find((b) => b.leaveTypeId === t.id)?.closing;
+            const on = selectedId === t.id;
+            return (
+              <Pressable
+                key={t.id}
+                style={styles.sheetRow}
+                onPress={() => {
+                  onSelect(t.id);
+                  onClose();
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <AppText variant="body" style={styles.sheetRowTitle}>{t.name}</AppText>
+                  <AppText variant="caption" color={colors.textSecondary}>
+                    {left != null ? `${left} day${left === 1 ? '' : 's'} available` : 'No balance limit'}
+                  </AppText>
+                </View>
+                <View style={[styles.radioOuter, on && styles.radioOuterOn]}>
+                  {on ? <View style={styles.radioInner} /> : null}
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 /** Month grid calendar — Expo-safe, no native date picker module. */
 function DateCalendarModal({ visible, title, value, minDate, onClose, onSelect }) {
   const selected = parseIso(value) || minDate || startOfToday();
@@ -61,6 +115,7 @@ function DateCalendarModal({ visible, title, value, minDate, onClose, onSelect }
   useEffect(() => {
     if (!visible) return;
     const base = parseIso(value) || minDate || startOfToday();
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setCursor(new Date(base.getFullYear(), base.getMonth(), 1));
   }, [visible, value, minDate]);
 
@@ -146,14 +201,15 @@ function DateCalendarModal({ visible, title, value, minDate, onClose, onSelect }
   );
 }
 
-/** Request leave — chip types, calendar dates, Full/Half day options, theme submit. */
-export default function RequestLeaveScreen({ teacherToken, navigation }) {
+/** Request leave — type sheet, side-by-side dates, segmented Full/Half day, theme submit. */
+export default function RequestLeaveScreen({ teacherToken, staffName, designation, navigation }) {
   const today = useMemo(() => startOfToday(), []);
   const todayIso = useMemo(() => toIso(today), [today]);
 
   const [types, setTypes] = useState([]);
   const [balances, setBalances] = useState([]);
   const [leaveTypeId, setLeaveTypeId] = useState(null);
+  const [typeSheetOpen, setTypeSheetOpen] = useState(false);
   const [fromDate, setFromDate] = useState(todayIso);
   const [toDate, setToDate] = useState(todayIso);
   const [dayMode, setDayMode] = useState('FULL'); // FULL | HALF
@@ -164,6 +220,14 @@ export default function RequestLeaveScreen({ teacherToken, navigation }) {
   const [picker, setPicker] = useState(null); // 'from' | 'to' | null
   const [keyboardPad, setKeyboardPad] = useState(0);
   const scrollRef = useRef(null);
+
+  const selectedType = types.find((t) => t.id === leaveTypeId) || null;
+  const selectedBalance = balances.find((b) => b.leaveTypeId === leaveTypeId)?.closing;
+  const duration = dayMode === 'HALF' ? 0.5 : daysBetweenInclusive(fromDate, toDate);
+  const durationLabel = `${duration} day${duration === 1 ? '' : 's'}`;
+  const balanceAfterLabel = selectedBalance != null
+    ? `${selectedBalance} → ${Math.max(0, selectedBalance - duration)} days`
+    : 'No limit';
 
   useEffect(() => {
     (async () => {
@@ -258,147 +322,168 @@ export default function RequestLeaveScreen({ teacherToken, navigation }) {
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
     >
-      <AppText variant="heading" style={styles.title}>
-        Request leave
-      </AppText>
+      <View style={styles.headerCard}>
+        <View style={{ flex: 1 }}>
+          <AppText variant="heading" color={colors.white} style={styles.title}>
+            Request leave
+          </AppText>
+          <AppText variant="caption" color={colors.onPrimaryMuted}>
+            {staffName || 'Staff'} · {designation || 'Staff'}
+          </AppText>
+        </View>
+        <View style={styles.avatar}>
+          <AppText variant="title" color={colors.primary}>{(staffName || 'S').charAt(0)}</AppText>
+        </View>
+      </View>
 
-      <AppText variant="caption" color={colors.textSecondary} style={styles.label}>
-        Leave type
-      </AppText>
-      {types.length === 0 ? (
-        <AppText variant="body" color={colors.textSecondary} style={{ marginBottom: spacing.sm }}>
-          No leave types with remaining days. Ask admin to set your leave balance.
+      <View style={styles.formCard}>
+        <AppText variant="body" style={styles.sectionLabel}>
+          Leave type
         </AppText>
-      ) : (
-        <View style={styles.row}>
-          {types.map((t) => {
-            const on = leaveTypeId === t.id;
-            const left = balances.find((b) => b.leaveTypeId === t.id)?.closing;
+        {types.length === 0 ? (
+          <AppText variant="body" color={colors.textSecondary} style={{ marginBottom: spacing.sm }}>
+            No leave types with remaining days. Ask admin to set your leave balance.
+          </AppText>
+        ) : (
+          <Pressable style={styles.selectField} onPress={() => setTypeSheetOpen(true)}>
+            <View style={{ flex: 1 }}>
+              <AppText variant="body" style={styles.selectFieldTitle}>
+                {selectedType?.name || 'Select leave type'}
+              </AppText>
+              <AppText variant="caption" color={colors.textSecondary}>
+                {selectedBalance != null
+                  ? `${selectedBalance} day${selectedBalance === 1 ? '' : 's'} available`
+                  : 'No balance limit'}
+              </AppText>
+            </View>
+            <Ionicons name="chevron-down" size={20} color={colors.textSecondary} />
+          </Pressable>
+        )}
+
+        <View style={styles.periodRow}>
+          <View style={{ flex: 1 }}>
+            <AppText variant="body" style={styles.fieldLabel}>
+              From date
+            </AppText>
+            <Pressable style={styles.dateField} onPress={() => setPicker('from')}>
+              <AppText variant="body" color={colors.textPrimary}>
+                {formatDisplayDate(fromDate)}
+              </AppText>
+              <Ionicons name="calendar-outline" size={18} color={colors.primary} />
+            </Pressable>
+          </View>
+
+          {dayMode === 'FULL' ? (
+            <View style={{ flex: 1 }}>
+              <AppText variant="body" style={styles.fieldLabel}>
+                To date
+              </AppText>
+              <Pressable style={styles.dateField} onPress={() => setPicker('to')}>
+                <AppText variant="body" color={colors.textPrimary}>
+                  {formatDisplayDate(toDate)}
+                </AppText>
+                <Ionicons name="calendar-outline" size={18} color={colors.primary} />
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+        <View style={styles.infoNote}>
+          <Ionicons name="information-circle-outline" size={15} color={colors.textSecondary} />
+          <AppText variant="caption" color={colors.textSecondary}>
+            Today can be selected only before school starts
+          </AppText>
+        </View>
+
+        <AppText variant="body" style={styles.sectionLabel}>
+          Day option
+        </AppText>
+        <View style={styles.segmented}>
+          {[
+            { id: 'FULL', label: 'Full day' },
+            { id: 'HALF', label: 'Half day' },
+          ].map((opt) => {
+            const on = dayMode === opt.id;
             return (
               <Pressable
-                key={t.id}
-                style={[styles.typeChip, on && styles.typeChipOn]}
-                onPress={() => setLeaveTypeId(t.id)}
+                key={opt.id}
+                style={[styles.segment, on && styles.segmentOn]}
+                onPress={() => {
+                  setDayMode(opt.id);
+                  if (opt.id === 'HALF') setToDate(fromDate);
+                }}
               >
-                <AppText variant="body" color={on ? colors.white : colors.textPrimary} style={styles.chipText}>
-                  {t.name}
-                  {left != null ? ` (${left})` : ''}
+                <AppText variant="body" style={[styles.segmentText, on && styles.segmentTextOn]}>
+                  {opt.label}
                 </AppText>
               </Pressable>
             );
           })}
         </View>
-      )}
 
-      {balances.length ? (
-        <>
-          <AppText variant="caption" color={colors.textSecondary} style={styles.label}>
-            Balances
-          </AppText>
-          {balances.map((b) => (
-            <AppText key={b.leaveTypeId} variant="body" color={colors.textPrimary}>
-              {b.leaveTypeName}: {String(b.closing)}
+        {dayMode === 'HALF' ? (
+          <>
+            <AppText variant="body" style={styles.sectionLabel}>
+              Half day session
             </AppText>
-          ))}
-        </>
-      ) : null}
+            <View style={styles.row}>
+              {[
+                { id: 'MORNING', label: 'Morning' },
+                { id: 'AFTERNOON', label: 'Afternoon' },
+              ].map((s) => {
+                const on = halfDaySession === s.id;
+                return (
+                  <Pressable
+                    key={s.id}
+                    style={[styles.optionChip, on && styles.optionChipOn]}
+                    onPress={() => setHalfDaySession(s.id)}
+                  >
+                    <AppText variant="body" color={on ? colors.white : colors.textPrimary} style={styles.chipText}>
+                      {s.label}
+                    </AppText>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </>
+        ) : null}
 
-      <AppText variant="caption" color={colors.textSecondary} style={styles.label}>
-        From date (today only before school starts)
-      </AppText>
-      <Pressable style={styles.dateField} onPress={() => setPicker('from')}>
-        <AppText variant="body" color={colors.textPrimary}>
-          {fromDate || 'Pick date'}
+        <AppText variant="body" style={styles.sectionLabel}>
+          Reason for management
         </AppText>
-        <Ionicons name="calendar-outline" size={20} color={colors.primary} />
-      </Pressable>
+        <TextInput
+          style={[styles.input, styles.area]}
+          value={reason}
+          onChangeText={setReason}
+          multiline
+          placeholder="Why you need leave"
+          placeholderTextColor={colors.textMuted}
+          textAlignVertical="top"
+          onFocus={focusReasonField}
+        />
 
-      {dayMode === 'FULL' ? (
-        <>
-          <AppText variant="caption" color={colors.textSecondary} style={styles.label}>
-            To date
+        {error ? (
+          <AppText variant="body" color={colors.errorText} style={{ marginTop: spacing.md }}>
+            {error}
           </AppText>
-          <Pressable style={styles.dateField} onPress={() => setPicker('to')}>
-            <AppText variant="body" color={colors.textPrimary}>
-              {toDate || 'Pick date'}
-            </AppText>
-            <Ionicons name="calendar-outline" size={20} color={colors.primary} />
-          </Pressable>
-        </>
-      ) : null}
+        ) : null}
 
-      <AppText variant="caption" color={colors.textSecondary} style={styles.label}>
-        Day option
-      </AppText>
-      <View style={styles.row}>
-        {[
-          { id: 'FULL', label: 'Full day' },
-          { id: 'HALF', label: 'Half day' },
-        ].map((opt) => {
-          const on = dayMode === opt.id;
-          return (
-            <Pressable
-              key={opt.id}
-              style={[styles.optionChip, on && styles.optionChipOn]}
-              onPress={() => {
-                setDayMode(opt.id);
-                if (opt.id === 'HALF') setToDate(fromDate);
-              }}
-            >
-              <AppText variant="body" color={on ? colors.white : colors.textPrimary} style={styles.chipText}>
-                {opt.label}
+        {leaveTypeId ? (
+          <View style={[styles.summaryBar, { marginTop: spacing.md }]}>
+            <View>
+              <AppText variant="caption" color={colors.textSecondary}>Duration</AppText>
+              <AppText variant="body" style={styles.summaryValue}>
+                {durationLabel} · {selectedType?.name || 'Leave'}
               </AppText>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {dayMode === 'HALF' ? (
-        <>
-          <AppText variant="caption" color={colors.textSecondary} style={styles.label}>
-            Half day session
-          </AppText>
-          <View style={styles.row}>
-            {[
-              { id: 'MORNING', label: 'Morning' },
-              { id: 'AFTERNOON', label: 'Afternoon' },
-            ].map((s) => {
-              const on = halfDaySession === s.id;
-              return (
-                <Pressable
-                  key={s.id}
-                  style={[styles.optionChip, on && styles.optionChipOn]}
-                  onPress={() => setHalfDaySession(s.id)}
-                >
-                  <AppText variant="body" color={on ? colors.white : colors.textPrimary} style={styles.chipText}>
-                    {s.label}
-                  </AppText>
-                </Pressable>
-              );
-            })}
+            </View>
+            <View style={{ alignItems: 'flex-end' }}>
+              <AppText variant="caption" color={colors.textSecondary}>Balance after</AppText>
+              <AppText variant="body" style={styles.summaryValue}>
+                {balanceAfterLabel}
+              </AppText>
+            </View>
           </View>
-        </>
-      ) : null}
-
-      <AppText variant="caption" color={colors.textSecondary} style={styles.label}>
-        Description for management
-      </AppText>
-      <TextInput
-        style={[styles.input, styles.area]}
-        value={reason}
-        onChangeText={setReason}
-        multiline
-        placeholder="Why you need leave"
-        placeholderTextColor={colors.textMuted}
-        textAlignVertical="top"
-        onFocus={focusReasonField}
-      />
-
-      {error ? (
-        <AppText variant="body" color={colors.errorText}>
-          {error}
-        </AppText>
-      ) : null}
+        ) : null}
+      </View>
 
       <Pressable
         style={[styles.submitBtn, (saving || !leaveTypeId) && styles.submitBtnDisabled]}
@@ -406,9 +491,18 @@ export default function RequestLeaveScreen({ teacherToken, navigation }) {
         onPress={submit}
       >
         <AppText variant="button" color={colors.white} style={styles.submitText}>
-          {saving ? 'Submitting…' : 'Submit leave'}
+          {saving ? 'Submitting…' : 'Submit leave request'}
         </AppText>
       </Pressable>
+
+      <LeaveTypeSheet
+        visible={typeSheetOpen}
+        types={types}
+        balances={balances}
+        selectedId={leaveTypeId}
+        onClose={() => setTypeSheetOpen(false)}
+        onSelect={setLeaveTypeId}
+      />
 
       <DateCalendarModal
         visible={picker === 'from'}
@@ -438,21 +532,124 @@ const styles = StyleSheet.create({
   wrap: { flex: 1, backgroundColor: colors.canvas },
   scroll: { flex: 1 },
   content: { padding: spacing.md, gap: spacing.sm, paddingBottom: spacing.xl * 2 },
-  title: { color: colors.textPrimary, marginBottom: spacing.xs },
+  title: { marginBottom: spacing.xs, fontWeight: '700' },
   label: { marginTop: spacing.sm },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  typeChip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 2,
-    borderRadius: radii.md,
+  sectionLabel: {
+    marginTop: spacing.md,
+    marginBottom: spacing.xs,
+    fontWeight: '700',
+    fontSize: 14,
+    color: colors.textPrimary,
+  },
+  headerCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radii.xl,
+    backgroundColor: colors.primary,
+    ...shadows.hero,
+  },
+  avatar: {
+    width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white,
+  },
+  formCard: {
+    marginTop: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radii.xl,
     backgroundColor: colors.white,
+    ...shadows.card,
+  },
+  selectField: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.white,
+    borderRadius: radii.md,
     borderWidth: 1,
     borderColor: colors.border,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
   },
-  typeChipOn: {
+  selectFieldTitle: { fontWeight: '700', color: colors.textPrimary },
+  periodRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
+  fieldLabel: { marginBottom: spacing.xs, fontWeight: '600', color: colors.textSecondary },
+  infoNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginTop: spacing.sm,
+  },
+  segmented: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  segment: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: spacing.md,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+  },
+  segmentOn: { borderColor: colors.primary, backgroundColor: colors.primary },
+  segmentText: { fontWeight: '600', color: colors.textSecondary },
+  segmentTextOn: { color: colors.white },
+  summaryBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    backgroundColor: colors.primarySoft,
+    borderRadius: radii.lg,
+    padding: spacing.md,
+  },
+  summaryValue: { fontWeight: '700', color: colors.textPrimary },
+  sheetWrap: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(15,27,61,0.45)',
+  },
+  sheetCard: {
+    backgroundColor: colors.white,
+    borderTopLeftRadius: radii.xl,
+    borderTopRightRadius: radii.xl,
+    padding: spacing.md,
+    paddingBottom: spacing.xl,
+  },
+  sheetHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.border,
+    alignSelf: 'center',
+    marginBottom: spacing.sm,
+  },
+  sheetTitle: { marginBottom: spacing.sm },
+  sheetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  sheetRowTitle: { fontWeight: '700', color: colors.textPrimary },
+  radioOuter: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioOuterOn: { borderColor: colors.primary },
+  radioInner: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
     backgroundColor: colors.primary,
-    borderColor: colors.primary,
   },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   optionChip: {
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm + 2,
