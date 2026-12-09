@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, V
 import { Ionicons } from '@expo/vector-icons';
 
 import AppText from '../../../components/common/AppText';
+import ErrorText from '../../../components/common/ErrorText';
 import OwnerHeader from '../components/OwnerHeader';
 import FilterTabs from '../components/FilterTabs';
 import EmptyState from '../components/EmptyState';
@@ -69,7 +70,7 @@ function timeAgo(iso) {
  * Owner's Notices hub — every leave/late/advance/scholarship request raised for Owner to act on.
  * Only request-creation events land here; Owner's own approve/reject never creates a notice.
  */
-export default function OwnerNoticesScreen({ ownerToken, ownerName, onUnreadCountChange }) {
+export default function OwnerNoticesScreen({ ownerToken, onUnreadCountChange }) {
   const [filter, setFilter] = useState('all');
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -133,7 +134,7 @@ export default function OwnerNoticesScreen({ ownerToken, ownerName, onUnreadCoun
 
   return (
     <View style={styles.screen}>
-      <OwnerHeader icon="notifications-outline" title="Notices" ownerName={ownerName} subtitle="Owner" />
+      <OwnerHeader icon="notifications-outline" title="Notices" gradient />
       <FilterTabs options={FILTERS} value={filter} onChange={setFilter} />
 
       {loading ? (
@@ -142,9 +143,7 @@ export default function OwnerNoticesScreen({ ownerToken, ownerName, onUnreadCoun
         </View>
       ) : error ? (
         <View style={styles.center}>
-          <AppText variant="body" color={colors.errorText} style={{ textAlign: 'center' }}>
-            {error}
-          </AppText>
+          <ErrorText message={error} variant="body" color={colors.errorText} style={{ alignSelf: 'center' }} textStyle={{ textAlign: 'center' }} />
         </View>
       ) : !visible.length ? (
         <ScrollView

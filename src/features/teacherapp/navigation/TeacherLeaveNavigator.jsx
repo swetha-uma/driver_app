@@ -28,13 +28,14 @@ import {
 import RequestLeaveScreen from '../requestLeave/RequestLeaveScreen';
 import { colors } from '../../../theme/colors';
 import styles from '../../../navigation/MainNavigator.styles';
+import useBackToHomeThenExit from '../../../navigation/useBackToHomeThenExit';
 
 const LEAVE_TABS = [
   { id: 'home', label: 'Home' },
   { id: 'attendance', label: 'Attendance' },
   { id: 'apply', label: 'Leave' },
   { id: 'notice', label: 'Notice' },
-  { id: 'more', label: 'More' },
+  { id: 'more', label: 'Settings' },
 ];
 
 /** Leave-mode shell: Home / Attendance / Leave / Notice / More. */
@@ -43,6 +44,7 @@ export default function TeacherLeaveNavigator({ // KAN-28 | Teacher App Module R
   staffName,
   designation,
   joiningDate,
+  employeeCode,
   phone,
   canTrip,
   onSwitchToTrip,
@@ -242,17 +244,18 @@ export default function TeacherLeaveNavigator({ // KAN-28 | Teacher App Module R
 
   // Why: keep the app open until the current notification has an explicit choice.
   useEffect(() => {
-    if (notificationQueue.length > 0) {
-      const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
-      return () => sub.remove();
-    }
-    if (stack !== 'main' || tab !== 'attendance') return undefined;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      BackHandler.exitApp();
-      return true;
-    });
+    if (notificationQueue.length === 0) return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
     return () => sub.remove();
-  }, [stack, tab, notificationQueue.length]);
+  }, [notificationQueue.length]);
+
+  // Why: Back goes to Home first from any tab, and only exits (after a confirm
+  // toast) once already on Home.
+  useBackToHomeThenExit({
+    active: stack === 'main' && notificationQueue.length === 0,
+    isHome: () => tab === 'home',
+    goHome: () => setTab('home'),
+  });
 
   const navigation = {
     navigate: (name, params) => {
@@ -348,6 +351,7 @@ export default function TeacherLeaveNavigator({ // KAN-28 | Teacher App Module R
               staffName={staffName}
               designation={designation}
               joiningDate={joiningDate}
+              employeeCode={employeeCode}
               phone={phone}
               canTrip={canTrip}
               onSwitchToTrip={onSwitchToTrip}

@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import AppText from '../../../components/common/AppText';
 import { fetchOwnerProfile } from '../api/ownerApi';
+import { getNameInitial } from '../../../utils/nameInitial';
 import { colors } from '../../../theme/colors';
 import { radii, shadows } from '../../../theme/theme';
 import { spacing } from '../../../theme/spacing';
@@ -28,7 +29,7 @@ export default function OwnerProfileScreen({ ownerToken, onBack }) {
     };
   }, [ownerToken]);
 
-  const initial = (profile?.fullName || 'O').trim().charAt(0).toUpperCase();
+  const initial = getNameInitial(profile?.fullName, 'O');
   const rows = [
     { label: 'Name', value: profile?.fullName || '—', icon: 'person-outline' },
     { label: 'Phone', value: profile?.phone || '—', icon: 'call-outline' },

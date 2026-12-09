@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import AppText from '../../../components/common/AppText';
+import ErrorText from '../../../components/common/ErrorText';
 import OwnerHeader from '../components/OwnerHeader';
 import RequestCard from '../components/RequestCard';
 import ApprovalDetail from '../components/ApprovalDetail';
@@ -83,7 +84,7 @@ function buildRows(requests) {
 }
 
 /** Owner screen with inline scholarship decisions and optional request history. */
-export default function ScholarshipApprovalScreen({ ownerToken, ownerName, pushTarget, onPushTargetHandled }) {
+export default function ScholarshipApprovalScreen({ ownerToken, pushTarget, onPushTargetHandled }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -244,7 +245,7 @@ export default function ScholarshipApprovalScreen({ ownerToken, ownerName, pushT
 
   return (
     <View style={styles.screen}>
-      <OwnerHeader icon="school-outline" title="Scholarship" ownerName={ownerName} subtitle="Owner" />
+      <OwnerHeader icon="school-outline" title="Scholarship" gradient />
       <View style={styles.filterRow}>
         <StatusDropdown value={statusFilter} onChange={setStatusFilter} />
         <View style={styles.dateFilter}>
@@ -252,15 +253,13 @@ export default function ScholarshipApprovalScreen({ ownerToken, ownerName, pushT
         </View>
       </View>
 
-      {actionError ? <AppText color={colors.errorText} style={styles.actionError}>{actionError}</AppText> : null}
+      {actionError ? <ErrorText message={actionError} color={colors.errorText} style={styles.actionError} /> : null}
 
       {loading ? (
         <PageLoader icon="school-outline" label="Loading scholarship requests…" />
       ) : error ? (
         <View style={styles.center}>
-          <AppText variant="body" color={colors.errorText} style={{ textAlign: 'center' }}>
-            {error}
-          </AppText>
+          <ErrorText message={error} variant="body" color={colors.errorText} textStyle={{ textAlign: 'center' }} />
         </View>
       ) : !visible.length ? (
         <ScrollView

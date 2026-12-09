@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import AppText from '../../../components/common/AppText';
+import ErrorText from '../../../components/common/ErrorText';
 import { fetchTeacherLatePending, submitTeacherLateReason } from '../api/teacherApi';
 import { formatLateDuration } from '../utils/formatLateDuration';
 import { submitDeadlineLine } from '../utils/submitDeadlineLine';
@@ -14,8 +15,6 @@ import { spacing } from '../../../theme/spacing';
 /** Late reason — theme header + card; Back on top. */
 export default function LateReasonScreen({ // KAN-28 | Teacher App Module Requirement | Created by Swetha on 18 Nov 2026 | Staff late reason, leave, push ack dialog, and payroll late/leave review.
   teacherToken,
-  staffName,
-  designation,
   attendanceDate,
   onBack,
   onSubmitted,
@@ -56,12 +55,16 @@ export default function LateReasonScreen({ // KAN-28 | Teacher App Module Requir
 
   async function submit() {
     if (!pending?.attendanceDate) return;
+    if (!reason.trim()) {
+      setError('Please enter a reason for being late.');
+      return;
+    }
     setSaving(true);
     setError('');
     try {
       await submitTeacherLateReason(teacherToken, {
         attendanceDate: pending.attendanceDate,
-        reason,
+        reason: reason.trim(),
       });
       // Why: inbox STOPPED — clear Mark as read dialog if it was open
       onSubmitted?.();
@@ -97,21 +100,6 @@ export default function LateReasonScreen({ // KAN-28 | Teacher App Module Requir
           <AppText variant="heading" color={colors.white} style={{ flex: 1 }}>
             Late reason
           </AppText>
-        </View>
-        <View style={styles.staffCard}>
-          <View style={styles.avatar}>
-            <AppText variant="title" color={colors.primary}>
-              {(staffName || 'S').charAt(0)}
-            </AppText>
-          </View>
-          <View style={{ flex: 1 }}>
-            <AppText variant="subtitle" color={colors.white} style={{ fontWeight: '700' }}>
-              {staffName || 'Staff'}
-            </AppText>
-            <AppText variant="caption" color={colors.onPrimaryMuted}>
-              {designation || 'Staff'}
-            </AppText>
-          </View>
         </View>
       </LinearGradient>
 
@@ -175,11 +163,7 @@ export default function LateReasonScreen({ // KAN-28 | Teacher App Module Requir
             placeholderTextColor={colors.textMuted}
           />
 
-          {error ? (
-            <AppText variant="body" color={colors.errorText}>
-              {error}
-            </AppText>
-          ) : null}
+          {error ? <ErrorText message={error} variant="body" color={colors.errorText} /> : null}
 
           {!locked ? (
             <Pressable
@@ -224,23 +208,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.22)',
-  },
-  staffCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginTop: spacing.md,
-    padding: spacing.sm,
-    borderRadius: radii.lg,
-    backgroundColor: colors.heroBadge,
-  },
-  avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.white,
   },
   center: { paddingVertical: spacing.xl, alignItems: 'center' },
   card: {

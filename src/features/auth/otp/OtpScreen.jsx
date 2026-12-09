@@ -2,7 +2,6 @@
 import { Animated, Keyboard } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 
-import AppText from '../../../components/common/AppText';
 import KeyboardAvoidingContainer from '../../../components/layout/KeyboardAvoidingContainer';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
 import { OTP_LENGTH } from '../../../constants/auth';
@@ -22,6 +21,7 @@ export default function OtpScreen({ mobileNumber, resendWaitSeconds = 60, loginM
   const [verified, setVerified] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState('');
+  const [shakeSeed, setShakeSeed] = useState(0);
   const [verifiedPage, setVerifiedPage] = useState(null);
   const sheetMotion = useSheetEntrance();
 
@@ -53,6 +53,8 @@ export default function OtpScreen({ mobileNumber, resendWaitSeconds = 60, loginM
       setVerified(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
+      setCode('');
+      setShakeSeed((seed) => seed + 1);
     } finally {
       setVerifying(false);
     }
@@ -62,7 +64,7 @@ export default function OtpScreen({ mobileNumber, resendWaitSeconds = 60, loginM
 
   return (
     <ScreenContainer style={sheetStyles.screen}>
-      <StatusBar style="light" backgroundColor={colors.heroTop} translucent={false} />
+      <StatusBar style="light" backgroundColor={colors.primary} translucent={false} />
       <KeyboardAvoidingContainer contentContainerStyle={sheetStyles.scroll}>
         <AuthHero
           title="Verify your number"
@@ -74,28 +76,23 @@ export default function OtpScreen({ mobileNumber, resendWaitSeconds = 60, loginM
           {verified ? (
             <VerifiedMark />
           ) : (
-            <>
-              <OtpForm
-                code={code}
-                busy={verifying}
-                initialResendSeconds={resendWaitSeconds}
-                onChangeCode={(next) => {
-                  setError('');
-                  setCode(next);
-                }}
-                onVerify={handleVerify}
-                onResend={handleResend}
-                onResendError={(err) => {
-                  setError(err instanceof Error ? err.message : 'Could not resend the code');
-                }}
-                onChangeNumber={onChangeNumber}
-              />
-              {error ? (
-                <AppText color={colors.error} style={styles.errorText}>
-                  {error}
-                </AppText>
-              ) : null}
-            </>
+            <OtpForm
+              code={code}
+              busy={verifying}
+              shakeSignal={shakeSeed}
+              error={error}
+              initialResendSeconds={resendWaitSeconds}
+              onChangeCode={(next) => {
+                setError('');
+                setCode(next);
+              }}
+              onVerify={handleVerify}
+              onResend={handleResend}
+              onResendError={(err) => {
+                setError(err instanceof Error ? err.message : 'Could not resend the code');
+              }}
+              onChangeNumber={onChangeNumber}
+            />
           )}
         </Animated.View>
       </KeyboardAvoidingContainer>

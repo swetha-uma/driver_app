@@ -50,11 +50,11 @@ export default function LoginScreen({ initialMobileNumber = '', onOtpRequested, 
 
   return (
     <ScreenContainer style={sheetStyles.screen}>
-      <StatusBar style="light" backgroundColor={colors.heroTop} translucent={false} />
+      <StatusBar style="light" backgroundColor={colors.primary} translucent={false} />
       <KeyboardAvoidingContainer contentContainerStyle={sheetStyles.scroll}>
         <AuthHero
-          title="Welcome, staff"
-          subtitle="Sign in with your school phone number to manage van trips."
+          title="Sign in to continue"
+          subtitle="Use your registered school phone number to access attendance, leave requests and notices."
         />
         <Animated.View style={[sheetStyles.sheet, sheetMotion]}>
           <LoginForm

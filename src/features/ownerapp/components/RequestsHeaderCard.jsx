@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Ionicons } from '@expo/vector-icons';
 
 import AppText from '../../../components/common/AppText';
 import { colors } from '../../../theme/colors';
@@ -7,9 +8,10 @@ import { radii, shadows } from '../../../theme/theme';
 import { spacing } from '../../../theme/spacing';
 
 /**
- * Owner approval header with a segmented switch.
+ * Owner approval header with a segmented switch. Icon + plain title only —
+ * the owner's name shows on Home and Profile, not here.
  */
-export default function RequestsHeaderCard({ title = 'Requests', ownerName, tabs, activeTab, onChangeTab }) {
+export default function RequestsHeaderCard({ title = 'Requests', icon = 'briefcase-outline', tabs, activeTab, onChangeTab }) {
   return (
     <LinearGradient
       colors={[colors.heroTop, colors.primary, colors.buttonEnd]}
@@ -18,15 +20,10 @@ export default function RequestsHeaderCard({ title = 'Requests', ownerName, tabs
       style={styles.header}
     >
       <View style={styles.topRow}>
-        <View style={{ flex: 1 }}>
-          <AppText variant="heading" color={colors.white} style={{ fontWeight: '700' }}>{title}</AppText>
-          <AppText variant="caption" color={colors.onPrimaryMuted}>{ownerName || 'Owner'} · Owner</AppText>
-        </View>
         <View style={styles.avatar}>
-          <AppText variant="title" color={colors.primary}>
-            {(ownerName || 'O').trim().charAt(0).toUpperCase()}
-          </AppText>
+          <Ionicons name={icon} size={22} color={colors.primary} />
         </View>
+        <AppText variant="title" color={colors.white} style={{ flex: 1, fontWeight: '700' }}>{title}</AppText>
       </View>
 
       <View style={styles.switchRow}>
@@ -63,7 +60,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.xl,
     ...shadows.hero,
   },
-  topRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   avatar: {
     width: 44,
     height: 44,

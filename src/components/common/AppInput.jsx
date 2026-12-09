@@ -3,6 +3,7 @@ import { TextInput, View } from 'react-native';
 
 import { colors } from '../../theme/colors';
 import AppText from './AppText';
+import ErrorText from './ErrorText';
 import styles from './AppInput.styles';
 
 /** Shared text field. The phone screen uses it for the mobile number. */
@@ -61,9 +62,7 @@ const AppInput = forwardRef(function AppInput(
         </View>
       </View>
       {error ? (
-        <AppText variant="caption" color={colors.error} style={styles.errorText}>
-          {error}
-        </AppText>
+        <ErrorText message={error} variant="caption" color={colors.error} textStyle={styles.errorText} />
       ) : null}
       {!error && helperText ? (
         <AppText variant="body" style={styles.helper}>

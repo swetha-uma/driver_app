@@ -13,6 +13,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 
 import AppText from '../../../components/common/AppText';
+import ErrorText from '../../../components/common/ErrorText';
 import {
   createTeacherLeaveRequest,
   fetchTeacherLeaveBalances,
@@ -202,7 +203,7 @@ function DateCalendarModal({ visible, title, value, minDate, onClose, onSelect }
 }
 
 /** Request leave — type sheet, side-by-side dates, segmented Full/Half day, theme submit. */
-export default function RequestLeaveScreen({ teacherToken, staffName, designation, navigation }) {
+export default function RequestLeaveScreen({ teacherToken, navigation }) {
   const today = useMemo(() => startOfToday(), []);
   const todayIso = useMemo(() => toIso(today), [today]);
 
@@ -245,7 +246,6 @@ export default function RequestLeaveScreen({ teacherToken, staffName, designatio
         const source = t?.length ? t : FALLBACK_TYPES;
         const usable = source.filter((type) => (closingByType.get(type.id) ?? 0) > 0);
         setTypes(usable);
-        setLeaveTypeId(usable[0]?.id ?? null);
       } catch (e) {
         setError(e.message || 'Could not load leave types');
       }
@@ -323,17 +323,12 @@ export default function RequestLeaveScreen({ teacherToken, staffName, designatio
       keyboardDismissMode="on-drag"
     >
       <View style={styles.headerCard}>
-        <View style={{ flex: 1 }}>
-          <AppText variant="heading" color={colors.white} style={styles.title}>
-            Request leave
-          </AppText>
-          <AppText variant="caption" color={colors.onPrimaryMuted}>
-            {staffName || 'Staff'} · {designation || 'Staff'}
-          </AppText>
-        </View>
         <View style={styles.avatar}>
-          <AppText variant="title" color={colors.primary}>{(staffName || 'S').charAt(0)}</AppText>
+          <Ionicons name="document-text-outline" size={22} color={colors.primary} />
         </View>
+        <AppText variant="title" color={colors.white} style={[styles.title, { flex: 1 }]}>
+          Request leave
+        </AppText>
       </View>
 
       <View style={styles.formCard}>
@@ -462,9 +457,7 @@ export default function RequestLeaveScreen({ teacherToken, staffName, designatio
         />
 
         {error ? (
-          <AppText variant="body" color={colors.errorText} style={{ marginTop: spacing.md }}>
-            {error}
-          </AppText>
+          <ErrorText message={error} variant="body" color={colors.errorText} style={{ marginTop: spacing.md }} />
         ) : null}
 
         {leaveTypeId ? (
@@ -587,7 +580,7 @@ const styles = StyleSheet.create({
   segment: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.sm,
     borderRadius: radii.md,
     borderWidth: 1,
     borderColor: colors.border,

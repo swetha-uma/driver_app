@@ -4,6 +4,7 @@ import { Keyboard, Pressable, View } from 'react-native';
 import AppButton from '../../../components/common/AppButton';
 import AppInput from '../../../components/common/AppInput';
 import AppText from '../../../components/common/AppText';
+import ErrorText from '../../../components/common/ErrorText';
 import { COUNTRY_CODE, MOBILE_LENGTH } from '../../../constants/auth';
 import { colors } from '../../../theme/colors';
 import styles from './LoginForm.styles';
@@ -46,7 +47,7 @@ export default function LoginForm({ // KAN-27 | Driver App Module Requirement | 
   return (
     <View style={styles.form}>
       <AppText variant="title" style={styles.heading}>
-        Enter your{'\n'}phone number
+        Enter your phone number
       </AppText>
       <AppInput
         ref={inputRef}
@@ -54,7 +55,7 @@ export default function LoginForm({ // KAN-27 | Driver App Module Requirement | 
         onChangeText={handleChangeMobile}
         placeholder="10-digit number"
         prefix={COUNTRY_CODE}
-        helperText="Use the driver phone number on file at school. We'll send a login code by SMS."
+        helperText="We'll send a one-time code (OTP) by SMS to verify it's you."
         keyboardType="phone-pad"
         maxLength={MOBILE_LENGTH}
         accessibilityLabel="Enter your phone number"
@@ -83,21 +84,22 @@ export default function LoginForm({ // KAN-27 | Driver App Module Requirement | 
         </AppText>
       </Pressable>
       {termsError ? (
-        <AppText color={colors.error} style={styles.termsError}>
-          Please agree to the Terms & Conditions to continue.
-        </AppText>
+        <ErrorText
+          message="Please agree to the Terms & Conditions to continue."
+          color={colors.error}
+          style={styles.termsError}
+        />
       ) : null}
-      {sendError ? (
-        <AppText color={colors.error} style={styles.termsError}>
-          {sendError}
-        </AppText>
-      ) : null}
+      {sendError ? <ErrorText message={sendError} color={colors.error} style={styles.termsError} /> : null}
       <AppButton
         title="Send OTP"
         onPress={onSendOtp}
         disabled={!canSend || sending}
         style={styles.button}
       />
+      <AppText variant="body" color={colors.textSecondary} style={styles.helpText}>
+        Need help? Contact your school office
+      </AppText>
       {onOpenServer ? (
         <Pressable
           onPress={onOpenServer}

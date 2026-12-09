@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import AppText from '../../../components/common/AppText';
+import ErrorText from '../../../components/common/ErrorText';
 import RequestsHeaderCard from '../components/RequestsHeaderCard';
 import RequestCard from '../components/RequestCard';
 import ApprovalDetail from '../components/ApprovalDetail';
@@ -91,7 +92,7 @@ function buildRows(advances, structures) {
 }
 
 /** Owner screen — Salary (a staff/teacher's salary set or updated) and Salary Advance approvals. */
-export default function SalaryAdvanceApprovalScreen({ ownerToken, ownerName, pushTarget, onPushTargetHandled }) {
+export default function SalaryAdvanceApprovalScreen({ ownerToken, pushTarget, onPushTargetHandled }) {
   const [rows, setRows] = useState([]);
   const [activeTab, setActiveTab] = useState('salary');
   const [loading, setLoading] = useState(true);
@@ -324,7 +325,7 @@ export default function SalaryAdvanceApprovalScreen({ ownerToken, ownerName, pus
     <View style={styles.screen}>
       <RequestsHeaderCard
         title="Salary & Advance"
-        ownerName={ownerName}
+        icon="cash-outline"
         tabs={[
           { id: 'salary', label: 'Salary', count: rows.filter((row) => row.kind === 'salary' && row.status === 'PENDING').length },
           { id: 'advance', label: 'Advance', count: rows.filter((row) => row.kind === 'advance' && row.status === 'PENDING').length },
@@ -343,15 +344,13 @@ export default function SalaryAdvanceApprovalScreen({ ownerToken, ownerName, pus
         </View>
       </View>
 
-      {actionError ? <AppText color={colors.errorText} style={styles.actionError}>{actionError}</AppText> : null}
+      {actionError ? <ErrorText message={actionError} color={colors.errorText} style={styles.actionError} /> : null}
 
       {loading ? (
         <PageLoader icon="cash-outline" label="Loading salary & advance requests…" />
       ) : error ? (
         <View style={styles.center}>
-          <AppText variant="body" color={colors.errorText} style={{ textAlign: 'center' }}>
-            {error}
-          </AppText>
+          <ErrorText message={error} variant="body" color={colors.errorText} textStyle={{ textAlign: 'center' }} />
         </View>
       ) : !visible.length ? (
         <ScrollView

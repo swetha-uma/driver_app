@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import AppText from '../../../components/common/AppText';
+import ErrorText from '../../../components/common/ErrorText';
 import { fetchTeacherLeaveRequest } from '../api/teacherApi';
 import { colors } from '../../../theme/colors';
 import { radii, shadows } from '../../../theme/theme';
@@ -27,8 +28,6 @@ function formatDay(iso) { // KAN-28 | Teacher App Module Requirement | Created b
 export default function LeaveDetailScreen({
   teacherToken,
   route,
-  staffName,
-  designation,
   onBack,
 }) {
   const id = route?.params?.id;
@@ -92,21 +91,6 @@ export default function LeaveDetailScreen({
             Leave
           </AppText>
         </View>
-        <View style={styles.staffCard}>
-          <View style={styles.avatar}>
-            <AppText variant="title" color={colors.primary}>
-              {(staffName || 'S').charAt(0)}
-            </AppText>
-          </View>
-          <View style={{ flex: 1 }}>
-            <AppText variant="subtitle" color={colors.white} style={{ fontWeight: '700' }}>
-              {staffName || 'Staff'}
-            </AppText>
-            <AppText variant="caption" color={colors.onPrimaryMuted}>
-              {designation || 'Staff'}
-            </AppText>
-          </View>
-        </View>
       </LinearGradient>
 
       {loading ? (
@@ -115,9 +99,7 @@ export default function LeaveDetailScreen({
         </View>
       ) : error ? (
         <View style={styles.card}>
-          <AppText variant="body" color={colors.errorText}>
-            {error}
-          </AppText>
+          <ErrorText message={error} variant="body" color={colors.errorText} />
         </View>
       ) : (
         <View style={styles.card}>
@@ -190,23 +172,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.22)',
-  },
-  staffCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginTop: spacing.md,
-    padding: spacing.sm,
-    borderRadius: radii.lg,
-    backgroundColor: colors.heroBadge,
-  },
-  avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.white,
   },
   center: { paddingVertical: spacing.xl, alignItems: 'center' },
   card: {

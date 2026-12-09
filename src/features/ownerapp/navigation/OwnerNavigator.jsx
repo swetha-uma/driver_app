@@ -14,6 +14,7 @@ import OwnerNoticesScreen from '../notices/OwnerNoticesScreen';
 import OwnerMoreScreen from '../more/OwnerMoreScreen';
 import { colors } from '../../../theme/colors';
 import styles from '../../../navigation/MainNavigator.styles';
+import useBackToHomeThenExit from '../../../navigation/useBackToHomeThenExit';
 import { fetchOwnerNotificationInbox } from '../api/ownerApi';
 
 const OWNER_TABS = [
@@ -22,7 +23,7 @@ const OWNER_TABS = [
   { id: 'salary', label: 'Salary' },
   { id: 'scholarship', label: 'Scholarship' },
   { id: 'notice', label: 'Notices' },
-  { id: 'more', label: 'More' },
+  { id: 'more', label: 'Settings' },
 ];
 
 /** Owner shell: Leave/Late, Salary & Advance, Scholarship, Notices, More. */
@@ -79,6 +80,13 @@ export default function OwnerNavigator({
   }, [ownerToken, loadUnreadCount]);
 
   const handlePushTargetHandled = useCallback(() => setPushTarget(null), []);
+
+  // Why: Back goes to Home first from any tab, and only exits (after a confirm
+  // toast) once already on Home.
+  useBackToHomeThenExit({
+    isHome: () => tab === 'home',
+    goHome: () => setTab('home'),
+  });
 
   return (
     <View style={styles.fill}>

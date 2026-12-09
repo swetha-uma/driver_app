@@ -7,14 +7,16 @@ import { radii } from '../../../theme/theme';
 export default StyleSheet.create({ // KAN-27 | Driver App Module Requirement | Created by Swetha on 18 Nov 2026 | Trip, schedule, van attendance, BLE gateway, and driver home.
   form: {
     width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
   },
   heading: {
-    textAlign: 'center',
+    textAlign: 'left',
     marginBottom: spacing.lg,
-    fontSize: 26,
-    lineHeight: 32,
+    fontSize: 20,
+    lineHeight: 26,
     fontWeight: '700',
-    letterSpacing: -0.3,
+    letterSpacing: -0.2,
     ...Platform.select({
       android: {
         includeFontPadding: false,
@@ -49,8 +51,12 @@ export default StyleSheet.create({ // KAN-27 | Driver App Module Requirement | C
   termsText: {
     flex: 1,
   },
+  helpText: {
+    marginTop: spacing.lg,
+    textAlign: 'center',
+  },
   serverLink: {
-    marginTop: spacing.md,
+    marginTop: spacing.sm,
     alignSelf: 'center',
     paddingVertical: spacing.sm,
   },

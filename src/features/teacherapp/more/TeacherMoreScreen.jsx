@@ -1,17 +1,17 @@
 ﻿import { useEffect, useRef, useState } from 'react';
-import { Animated, Linking, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Animated, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 
 import AppText from '../../../components/common/AppText';
 import ServerSettingsScreen from '../../settings/ServerSettingsScreen';
 import ModeSwitcher from '../components/ModeSwitcher';
+import { getNameInitial } from '../../../utils/nameInitial';
 import { colors } from '../../../theme/colors';
 import { radii, shadows } from '../../../theme/theme';
 import { spacing } from '../../../theme/spacing';
 
 const MENU = [ // KAN-28 | Teacher App Module Requirement | Created by Swetha on 18 Nov 2026 | Staff late reason, leave, push ack dialog, and payroll late/leave review.
-  { id: 'details', label: 'Teacher / staff details', icon: 'person-outline', tone: 'purple' },
+  { id: 'details', label: 'Profile', icon: 'person-outline', tone: 'purple' },
   { id: 'server', label: 'Server', icon: 'settings-outline', tone: 'slate' },
   { id: 'logout', label: 'Log out', icon: 'log-out-outline', tone: 'error' },
 ];
@@ -94,9 +94,10 @@ function experienceLabel(iso) {
 }
 
 /** One overlapping profile card + grouped icon detail rows, same layout as the Owner app. */
-function StaffDetailsScreen({ staffName, designation, joiningDate, phone, onBack }) {
-  const initial = (staffName || 'S').trim().charAt(0).toUpperCase();
+function StaffDetailsScreen({ staffName, designation, joiningDate, employeeCode, phone, onBack }) {
+  const initial = getNameInitial(staffName, 'S');
   const workRows = [
+    { label: 'Employee code', value: employeeCode || '—', icon: 'id-card-outline' },
     { label: 'Designation', value: designation || '—', icon: 'briefcase-outline' },
     { label: 'Joining date', value: formatJoiningDate(joiningDate), icon: 'calendar-outline' },
     { label: 'Experience', value: experienceLabel(joiningDate), icon: 'ribbon-outline' },
@@ -110,7 +111,7 @@ function StaffDetailsScreen({ staffName, designation, joiningDate, phone, onBack
             <Ionicons name="chevron-back" size={20} color={colors.white} />
           </Pressable>
           <AppText variant="heading" color={colors.white} style={styles.detailsTitle}>
-            Staff details
+            Profile
           </AppText>
         </View>
         <View style={styles.profileRow}>
@@ -164,16 +165,6 @@ function StaffDetailsScreen({ staffName, designation, joiningDate, phone, onBack
             <AppText variant="caption" color={colors.textSecondary}>Phone</AppText>
             <AppText variant="body" style={styles.detailValue}>{phone || '—'}</AppText>
           </View>
-          {phone ? (
-            <Pressable
-              onPress={() => Linking.openURL(`tel:${phone}`)}
-              style={styles.callBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Call"
-            >
-              <Ionicons name="call" size={18} color={colors.white} />
-            </Pressable>
-          ) : null}
         </View>
       </View>
 
@@ -192,6 +183,7 @@ export default function TeacherMoreScreen({
   staffName,
   designation,
   joiningDate,
+  employeeCode,
   phone,
   canTrip,
   onSwitchToTrip,
@@ -210,6 +202,7 @@ export default function TeacherMoreScreen({
         staffName={staffName}
         designation={designation}
         joiningDate={joiningDate}
+        employeeCode={employeeCode}
         phone={phone}
         onBack={() => setMenu(null)}
       />
@@ -218,45 +211,21 @@ export default function TeacherMoreScreen({
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <LinearGradient
-        colors={[colors.heroTop, colors.primary]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={styles.header}
-      >
-        <View pointerEvents="none" style={styles.headerGlow} />
-        <View style={styles.headerTop}>
-          <Ionicons name="menu-outline" size={30} color={colors.white} />
-          <AppText variant="heading" color={colors.white} style={styles.headerTitle}>
-            More
-          </AppText>
+      <View style={styles.header}>
+        <View style={styles.avatar}>
+          <Ionicons name="settings-outline" size={22} color={colors.primary} />
         </View>
-        <View style={styles.staffCard}>
-          <View style={styles.avatar}>
-            <AppText variant="title" color={colors.primary}>
-              {(staffName || 'S').charAt(0)}
-            </AppText>
-          </View>
-          <View style={{ flex: 1 }}>
-            <AppText variant="subtitle" color={colors.white} style={{ fontWeight: '700' }}>
-              {staffName || 'Staff'}
-            </AppText>
-            <AppText variant="caption" color={colors.onPrimaryMuted}>
-              {designation || 'Staff'}
-            </AppText>
-            <AppText variant="caption" color={colors.onPrimaryMuted}>
-              {phone || ''}
-            </AppText>
-          </View>
-          <ModeSwitcher
-            currentMode="LEAVE"
-            canTrip={canTrip}
-            onSelect={(mode) => {
-              if (mode === 'TRIP') onSwitchToTrip?.();
-            }}
-          />
-        </View>
-      </LinearGradient>
+        <AppText variant="title" color={colors.white} style={{ flex: 1, fontWeight: '700' }}>
+          Settings
+        </AppText>
+        <ModeSwitcher
+          currentMode="LEAVE"
+          canTrip={canTrip}
+          onSelect={(mode) => {
+            if (mode === 'TRIP') onSwitchToTrip?.();
+          }}
+        />
+      </View>
 
       <View style={styles.menuList}>
         {MENU.map((item) => (
@@ -305,15 +274,15 @@ const styles = StyleSheet.create({
   content: { paddingBottom: spacing.xl, gap: spacing.md },
   detailsContent: { paddingBottom: spacing.xl, gap: spacing.md },
   header: {
-    minHeight: 200,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
     marginHorizontal: spacing.md,
     marginTop: spacing.md,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.lg,
+    padding: spacing.md,
     borderRadius: radii.xl,
-    overflow: 'hidden',
-    ...shadows.hero,
+    backgroundColor: colors.primary,
+    ...shadows.card,
   },
   detailsHeader: {
     flexDirection: 'row',
@@ -321,17 +290,6 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     marginBottom: spacing.md,
   },
-  headerGlow: {
-    position: 'absolute',
-    width: 190,
-    height: 190,
-    borderRadius: 95,
-    right: -44,
-    top: -100,
-    backgroundColor: colors.heroCircle,
-  },
-  headerTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.md },
-  headerTitle: { fontSize: 30, lineHeight: 36 },
   detailsTitle: { fontSize: 20, fontWeight: '700' },
   detailsBack: {
     width: 36,
@@ -341,21 +299,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.2)',
   },
-  staffCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 90,
-    gap: spacing.sm,
-    padding: spacing.sm,
-    borderRadius: radii.lg,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.25)',
-  },
   avatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.white,
@@ -404,14 +351,6 @@ const styles = StyleSheet.create({
     borderRadius: radii.xl,
     backgroundColor: colors.white,
     ...shadows.card,
-  },
-  callBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.primary,
   },
   detailRow: {
     minHeight: 59,

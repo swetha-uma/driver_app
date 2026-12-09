@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import AppText from '../../../components/common/AppText';
+import ErrorText from '../../../components/common/ErrorText';
 import RequestsHeaderCard from '../components/RequestsHeaderCard';
 import RequestCard from '../components/RequestCard';
 import CalendarDatePicker from '../components/CalendarDatePicker';
@@ -101,7 +102,7 @@ function sortRows(rows) {
 }
 
 /** Owner screen — Late and Leave requests as separate tabs, decided inline on each card. */
-export default function LeaveLateApprovalScreen({ ownerToken, ownerName, pushTarget, onPushTargetHandled }) {
+export default function LeaveLateApprovalScreen({ ownerToken, pushTarget, onPushTargetHandled }) {
   const [activeTab, setActiveTab] = useState('late');
   const [lateRows, setLateRows] = useState([]);
   const [leaveRows, setLeaveRows] = useState([]);
@@ -192,7 +193,7 @@ export default function LeaveLateApprovalScreen({ ownerToken, ownerName, pushTar
   return (
     <View style={styles.screen}>
       <RequestsHeaderCard
-        ownerName={ownerName}
+        icon="time-outline"
         tabs={[
           { id: 'late', label: 'Late', count: lateRows.filter((r) => r.status === 'PENDING').length },
           { id: 'leave', label: 'Leave', count: leaveRows.filter((r) => r.status === 'PENDING').length },
@@ -231,17 +232,16 @@ export default function LeaveLateApprovalScreen({ ownerToken, ownerName, pushTar
       ) : null}
 
       {lateLoadError ? (
-        <View style={styles.lateLoadError}>
-          <AppText variant="body" color={colors.errorText}>
-            Late requests could not be loaded: {lateLoadError}. Pull down to retry.
-          </AppText>
-        </View>
+        <ErrorText
+          message={`Late requests could not be loaded: ${lateLoadError}. Pull down to retry.`}
+          variant="body"
+          color={colors.errorText}
+          style={styles.lateLoadError}
+        />
       ) : null}
 
       {actionError ? (
-        <View style={styles.lateLoadError}>
-          <AppText variant="body" color={colors.errorText}>{actionError}</AppText>
-        </View>
+        <ErrorText message={actionError} variant="body" color={colors.errorText} style={styles.lateLoadError} />
       ) : null}
 
       <ScrollView
@@ -253,9 +253,12 @@ export default function LeaveLateApprovalScreen({ ownerToken, ownerName, pushTar
         {loading ? (
           <ActivityIndicator size="large" color={colors.primary} style={styles.listPlaceholder} />
         ) : error ? (
-          <AppText variant="body" color={colors.errorText} style={[styles.listPlaceholder, styles.listError]}>
-            {error}
-          </AppText>
+          <ErrorText
+            message={error}
+            variant="body"
+            color={colors.errorText}
+            style={[styles.listPlaceholder, styles.listError]}
+          />
         ) : !visible.length ? (
           <EmptyState
             style={styles.listPlaceholder}

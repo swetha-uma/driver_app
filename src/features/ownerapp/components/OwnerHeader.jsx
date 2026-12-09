@@ -6,38 +6,25 @@ import AppText from '../../../components/common/AppText';
 import { colors } from '../../../theme/colors';
 import styles from './OwnerHeader.styles';
 
-/** Shared hero header for every Owner approval screen — same look as the Teacher shell. */
-export default function OwnerHeader({ icon, title, ownerName, subtitle }) {
+/**
+ * Shared compact header for every Owner approval screen — same size as the
+ * Teacher shell's headers. Icon + plain title only: the owner's name shows
+ * only on Home and Profile, not here. Pass `gradient` to use the same hero
+ * gradient as Owner Home instead of the flat blue (Scholarship only, so far).
+ */
+export default function OwnerHeader({ icon, title, gradient = false }) {
+  const Wrapper = gradient ? LinearGradient : View;
+  const wrapperProps = gradient
+    ? { colors: [colors.heroTop, colors.primary, colors.buttonEnd], start: { x: 0, y: 0 }, end: { x: 1, y: 1 } }
+    : {};
   return (
-    <LinearGradient
-      colors={[colors.heroTop, colors.primary, colors.buttonEnd]}
-      start={{ x: 0, y: 0 }}
-      end={{ x: 1, y: 1 }}
-      style={styles.header}
-    >
-      <View pointerEvents="none" style={styles.circleLarge} />
-      <View pointerEvents="none" style={styles.circleDeep} />
-      <View style={styles.headerTop}>
-        <Ionicons name={icon} size={26} color={colors.white} />
-        <AppText variant="heading" color={colors.white} style={styles.title}>
-          {title}
-        </AppText>
+    <Wrapper style={styles.header} {...wrapperProps}>
+      <View style={styles.avatar}>
+        <Ionicons name={icon} size={22} color={colors.primary} />
       </View>
-      <View style={styles.ownerCard}>
-        <View style={styles.avatar}>
-          <AppText variant="title" color={colors.primary}>
-            {(ownerName || 'O').trim().charAt(0).toUpperCase()}
-          </AppText>
-        </View>
-        <View style={{ flex: 1 }}>
-          <AppText variant="subtitle" color={colors.white} numberOfLines={1} style={{ fontWeight: '700' }}>
-            {ownerName || 'Owner'}
-          </AppText>
-          <AppText variant="caption" color={colors.onPrimaryMuted}>
-            {subtitle || 'Owner'}
-          </AppText>
-        </View>
-      </View>
-    </LinearGradient>
+      <AppText variant="title" color={colors.white} numberOfLines={1} style={{ flex: 1, fontWeight: '700' }}>
+        {title}
+      </AppText>
+    </Wrapper>
   );
 }

@@ -63,7 +63,7 @@ function LogoutModal({ visible, onCancel, onConfirm }) {
 }
 
 /** Owner More tab — profile card + logout, same shell style as Teacher More. */
-export default function OwnerMoreScreen({ ownerToken, ownerName, phone, onLogout }) {
+export default function OwnerMoreScreen({ ownerToken, onLogout }) {
   const [logoutVisible, setLogoutVisible] = useState(false);
   const [menu, setMenu] = useState(null);
 
@@ -73,7 +73,7 @@ export default function OwnerMoreScreen({ ownerToken, ownerName, phone, onLogout
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <OwnerHeader icon="menu-outline" title="More" ownerName={ownerName} subtitle={phone || 'Owner'} />
+      <OwnerHeader icon="settings-outline" title="Settings" gradient />
 
       <View style={styles.menuList}>
         {MENU.map((item) => (

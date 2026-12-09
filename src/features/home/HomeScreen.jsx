@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import AppText from '../../components/common/AppText';
+import ErrorText from '../../components/common/ErrorText';
 import { buildHomeGreeting } from '../../mockData/home/homeMockData';
 import { TRIP_STATUS } from '../../mockData/trip/todayTripMock';
 import { syncVehicleGatewayMacFromHome } from '../settings/frontend/storage/syncVehicleGatewayMacFromHome';
@@ -315,9 +316,7 @@ export default function HomeScreen({
       ) : null}
 
       {markStopError ? (
-        <AppText variant="body" color={colors.error} style={styles.statusText}>
-          {markStopError}
-        </AppText>
+        <ErrorText message={markStopError} variant="body" color={colors.error} textStyle={styles.statusText} />
       ) : null}
 
       {pickup ? (

@@ -51,7 +51,7 @@ const ICONS = {
   apply: ['create', 'create-outline'],
   leaves: ['documents', 'documents-outline'],
   notice: ['notifications', 'notifications-outline'],
-  more: ['menu', 'menu-outline'],
+  more: ['settings', 'settings-outline'],
   // Why: Owner-mode tabs (approval shell)
   leave: ['document-text', 'document-text-outline'],
   salary: ['cash', 'cash-outline'],

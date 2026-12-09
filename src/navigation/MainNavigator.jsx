@@ -13,6 +13,7 @@ import MoreScreen from '../features/more/overview/MoreScreen';
 import TeacherPushRegistrar from '../features/teacherapp/push/TeacherPushRegistrar';
 import { colors } from '../theme/colors';
 import styles from './MainNavigator.styles';
+import useBackToHomeThenExit from './useBackToHomeThenExit';
 
 /**
  * Logged-in shell: Home, Schedule, History, Profile tabs.
@@ -30,6 +31,13 @@ export default function MainNavigator({ phone, verifiedPage, onLogout, onSwitchT
   const handleOpenProfile = useCallback(() => {
     setActiveTab('profile');
   }, []);
+
+  // Why: Back goes to Home first from any tab, and only exits (after a confirm
+  // toast) once already on Home.
+  useBackToHomeThenExit({
+    isHome: () => activeTab === 'home',
+    goHome: () => setActiveTab('home'),
+  });
 
   return (
     <View style={styles.fill}>

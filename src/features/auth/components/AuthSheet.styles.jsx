@@ -6,7 +6,7 @@ import { radii } from '../../../theme/theme';
 
 export default StyleSheet.create({ // KAN-27 | Driver App Module Requirement | Created by Swetha on 18 Nov 2026 | Trip, schedule, van attendance, BLE gateway, and driver home.
   screen: {
-    backgroundColor: colors.heroTop,
+    backgroundColor: colors.primary,
   },
   scroll: {
     flexGrow: 1,

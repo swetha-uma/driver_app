@@ -1,6 +1,7 @@
 import { ActivityIndicator, Modal, Pressable, StyleSheet, View } from 'react-native';
 
 import AppText from './AppText';
+import ErrorText from './ErrorText';
 import { colors } from '../../theme/colors';
 import { radii, shadows } from '../../theme/theme';
 import { spacing } from '../../theme/spacing';
@@ -47,7 +48,7 @@ export default function NotificationActionDialog({
               </AppText>
             </>
           )}
-          {error ? <AppText variant="caption" color={colors.errorText}>{error}</AppText> : null}
+          {error ? <ErrorText message={error} variant="caption" color={colors.errorText} /> : null}
           {busy ? (
             <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.md }} />
           ) : (

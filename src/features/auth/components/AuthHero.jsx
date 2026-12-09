@@ -17,6 +17,18 @@ function ShieldMark() { // KAN-27 | Driver App Module Requirement | Created by S
   );
 }
 
+/** Small icon + wordmark shown at the top of every auth screen. */
+function BrandMark() {
+  return (
+    <View style={styles.brandRow}>
+      <ShieldMark />
+      <AppText variant="subtitle" color={colors.white} style={styles.brandText}>
+        Infinity Campus
+      </AppText>
+    </View>
+  );
+}
+
 /** Blue top area shared by the phone screen and the code screen. */
 export default function AuthHero({ title, subtitle, highlight, style }) {
   const badgeOpacity = useRef(new Animated.Value(0)).current;
@@ -108,60 +120,62 @@ export default function AuthHero({ title, subtitle, highlight, style }) {
 
   return (
     <LinearGradient
-      colors={[colors.heroTop, colors.heroEnd]}
+      colors={[colors.primary, colors.primary]}
       start={{ x: 0, y: 0 }}
       end={{ x: 1, y: 1 }}
       style={[styles.hero, style]}
     >
       <View style={styles.circleLarge} />
       <View style={styles.circleDeep} />
-      <Animated.View
-        style={[
-          styles.badgeAlign,
-          {
-            opacity: badgeOpacity,
-            transform: [{ translateY: badgeFloat }, { scale: badgeScale }],
-          },
-        ]}
-      >
-        <ShieldMark />
-      </Animated.View>
-      <Animated.View
-        style={[
-          styles.copy,
-          {
-            opacity: titleOpacity,
-            transform: [{ translateY: titleY }],
-          },
-        ]}
-      >
-        <AppText
-          variant="heading"
-          color={colors.white}
-          numberOfLines={2}
-          style={styles.title}
+      <View style={styles.heroContent}>
+        <Animated.View
+          style={[
+            styles.badgeAlign,
+            {
+              opacity: badgeOpacity,
+              transform: [{ translateY: badgeFloat }, { scale: badgeScale }],
+            },
+          ]}
         >
-          {title}
-        </AppText>
-      </Animated.View>
-      <Animated.View
-        style={[
-          styles.copy,
-          {
-            opacity: subtitleOpacity,
-            transform: [{ translateY: subtitleY }],
-          },
-        ]}
-      >
-        <AppText variant="subtitle" color={colors.onPrimaryMuted} style={styles.subtitle}>
-          {subtitle}
-        </AppText>
-        {highlight ? (
-          <AppText variant="subtitle" color={colors.white} style={styles.highlight}>
-            {highlight}
+          <BrandMark />
+        </Animated.View>
+        <Animated.View
+          style={[
+            styles.copy,
+            {
+              opacity: titleOpacity,
+              transform: [{ translateY: titleY }],
+            },
+          ]}
+        >
+          <AppText
+            variant="heading"
+            color={colors.white}
+            numberOfLines={2}
+            style={styles.title}
+          >
+            {title}
           </AppText>
-        ) : null}
-      </Animated.View>
+        </Animated.View>
+        <Animated.View
+          style={[
+            styles.copy,
+            {
+              opacity: subtitleOpacity,
+              transform: [{ translateY: subtitleY }],
+            },
+          ]}
+        >
+          <AppText variant="subtitle" color={colors.onPrimaryMuted} style={styles.subtitle}>
+            {subtitle}
+          </AppText>
+          {highlight ? (
+            <AppText variant="subtitle" color={colors.white} style={styles.highlight}>
+              {highlight}
+            </AppText>
+          ) : null}
+        </Animated.View>
+      </View>
     </LinearGradient>
   );
 }

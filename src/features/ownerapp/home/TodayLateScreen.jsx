@@ -18,10 +18,10 @@ function formatEntryTime(value) {
   return `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
 }
 
-export default function TodayLateScreen({ ownerName, rows = [], onBack }) {
+export default function TodayLateScreen({ rows = [], onBack }) {
   return (
     <View style={styles.screen}>
-      <OwnerHeader icon="time-outline" title="Today’s late" ownerName={ownerName} subtitle="Owner" />
+      <OwnerHeader icon="time-outline" title="Today’s late" />
       <Pressable
         onPress={onBack}
         style={styles.backButton}

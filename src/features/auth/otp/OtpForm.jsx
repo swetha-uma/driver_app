@@ -3,7 +3,9 @@ import { Animated, Keyboard, Pressable, TextInput, View } from 'react-native';
 
 import AppButton from '../../../components/common/AppButton';
 import AppText from '../../../components/common/AppText';
+import ErrorText from '../../../components/common/ErrorText';
 import { OTP_LENGTH } from '../../../constants/auth';
+import { colors } from '../../../theme/colors';
 import styles from './OtpForm.styles';
 
 const FALLBACK_RESEND_SECONDS = 60; // KAN-27 | Driver App Module Requirement | Created by Swetha on 18 Nov 2026 | Trip, schedule, van attendance, BLE gateway, and driver home.
@@ -18,13 +20,31 @@ export default function OtpForm({
   onChangeNumber,
   busy = false,
   initialResendSeconds = FALLBACK_RESEND_SECONDS,
+  shakeSignal = 0,
+  error = '',
 }) {
   const inputRef = useRef(null);
   const keyboardOpen = useRef(false);
   const openingKeypad = useRef(false);
   const caret = useRef(new Animated.Value(1)).current;
+  const [shake] = useState(() => new Animated.Value(0));
   const [secondsLeft, setSecondsLeft] = useState(initialResendSeconds);
   const canVerify = code.length === OTP_LENGTH;
+
+  // Why: a wrong OTP shakes the code boxes — same feedback on every attempt,
+  // even when the server returns the same error text each time.
+  useEffect(() => {
+    if (!shakeSignal) return;
+    shake.setValue(0);
+    Animated.sequence([
+      Animated.timing(shake, { toValue: 1, duration: 45, useNativeDriver: true }),
+      Animated.timing(shake, { toValue: -1, duration: 45, useNativeDriver: true }),
+      Animated.timing(shake, { toValue: 1, duration: 45, useNativeDriver: true }),
+      Animated.timing(shake, { toValue: -1, duration: 45, useNativeDriver: true }),
+      Animated.timing(shake, { toValue: 0, duration: 45, useNativeDriver: true }),
+    ]).start();
+  }, [shakeSignal, shake]);
+  const shakeX = shake.interpolate({ inputRange: [-1, 1], outputRange: [-8, 8] });
 
   useEffect(() => {
     const blink = Animated.loop(
@@ -120,61 +140,66 @@ export default function OtpForm({
       <AppText variant="title" style={styles.prompt}>
         Enter OTP
       </AppText>
-      <Pressable
-        onPress={openKeypad}
-        style={styles.codeWrap}
-        accessibilityRole="button"
-        accessibilityLabel="Enter OTP"
-      >
-        <View pointerEvents="none" style={styles.codeRow}>
-          {Array.from({ length: OTP_LENGTH }, (_, index) => {
-            const digit = code[index] ?? '';
-            const isFilled = Boolean(digit);
-            const isActive = !isFilled && index === code.length;
+      <Animated.View style={{ transform: [{ translateX: shakeX }] }}>
+        <Pressable
+          onPress={openKeypad}
+          style={styles.codeWrap}
+          accessibilityRole="button"
+          accessibilityLabel="Enter OTP"
+        >
+          <View pointerEvents="none" style={styles.codeRow}>
+            {Array.from({ length: OTP_LENGTH }, (_, index) => {
+              const digit = code[index] ?? '';
+              const isFilled = Boolean(digit);
+              const isActive = !isFilled && index === code.length;
 
-            return (
-              <View
-                key={index}
-                style={[
-                  styles.box,
-                  isFilled && styles.boxFilled,
-                  isActive && styles.boxActive,
-                ]}
-              >
-                {digit ? (
-                  <AppText variant="title" style={styles.digit}>
-                    {digit}
-                  </AppText>
-                ) : isActive ? (
-                  <Animated.View style={[styles.caret, { opacity: caret }]} />
-                ) : null}
-              </View>
-            );
-          })}
-        </View>
-        <TextInput
-          ref={inputRef}
-          value={code}
-          onChangeText={handleChange}
-          keyboardType="number-pad"
-          inputMode="numeric"
-          maxLength={OTP_LENGTH}
-          textContentType="oneTimeCode"
-          autoComplete="sms-otp"
-          autoFocus
-          caretHidden
-          showSoftInputOnFocus
-          autoCorrect={false}
-          autoCapitalize="none"
-          selectionColor="transparent"
-          underlineColorAndroid="transparent"
-        accessibilityLabel="4-digit verification code"
-          accessibilityHint="Enter the code sent by SMS"
-          onPressIn={openKeypad}
-          style={styles.hiddenInput}
-          onSubmitEditing={canVerify && !busy ? () => onVerify?.(code) : undefined}
-        />
-      </Pressable>
+              return (
+                <View
+                  key={index}
+                  style={[
+                    styles.box,
+                    isFilled && styles.boxFilled,
+                    isActive && styles.boxActive,
+                  ]}
+                >
+                  {digit ? (
+                    <AppText variant="title" style={styles.digit}>
+                      {digit}
+                    </AppText>
+                  ) : isActive ? (
+                    <Animated.View style={[styles.caret, { opacity: caret }]} />
+                  ) : null}
+                </View>
+              );
+            })}
+          </View>
+          <TextInput
+            ref={inputRef}
+            value={code}
+            onChangeText={handleChange}
+            keyboardType="number-pad"
+            inputMode="numeric"
+            maxLength={OTP_LENGTH}
+            textContentType="oneTimeCode"
+            autoComplete="sms-otp"
+            autoFocus
+            caretHidden
+            showSoftInputOnFocus
+            autoCorrect={false}
+            autoCapitalize="none"
+            selectionColor="transparent"
+            underlineColorAndroid="transparent"
+          accessibilityLabel="4-digit verification code"
+            accessibilityHint="Enter the code sent by SMS"
+            onPressIn={openKeypad}
+            style={styles.hiddenInput}
+            onSubmitEditing={canVerify && !busy ? () => onVerify?.(code) : undefined}
+          />
+        </Pressable>
+      </Animated.View>
+      {error ? (
+        <ErrorText message={error} color={colors.error} style={styles.error} textStyle={{ textAlign: 'center' }} />
+      ) : null}
       {secondsLeft > 0 ? (
         <AppText variant="caption" style={styles.timer}>
           {`Resend code in 0:${String(secondsLeft).padStart(2, '0')}`}

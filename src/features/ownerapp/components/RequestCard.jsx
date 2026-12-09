@@ -65,7 +65,7 @@ function RejectRemarksModal({ visible, minLength = 1, maxLength, busy = false, o
               disabled={tooShort || busy}
               onPress={() => onConfirm(remarks.trim())}
             >
-              <AppText variant="button" color={colors.white}>Confirm reject</AppText>
+              <AppText variant="button" color={colors.white}>Confirm</AppText>
             </Pressable>
           </View>
         </View>

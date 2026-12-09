@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import AppText from '../../../components/common/AppText';
 import AppButton from '../../../components/common/AppButton';
+import ErrorText from '../../../components/common/ErrorText';
 import { colors } from '../../../theme/colors';
 import { radii, shadows } from '../../../theme/theme';
 import { spacing } from '../../../theme/spacing';
@@ -56,7 +57,7 @@ function RemarksModal({ visible, minLength = 1, maxLength, busy = false, onCance
           <View style={styles.modalRow}>
             <AppButton title="Cancel" variant="outline" disabled={busy} onPress={onCancel} style={{ flex: 1 }} />
             <AppButton
-              title="Confirm reject"
+              title="Confirm"
               variant="danger"
               disabled={tooShort || busy}
               onPress={() => onConfirm(remarks.trim())}
@@ -118,9 +119,9 @@ export default function ApprovalDetail({
     <View style={styles.screen}>
       <View style={styles.topBar}>
         <Pressable onPress={onBack} style={styles.backBtn} accessibilityRole="button">
-          <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
+          <Ionicons name="arrow-back" size={20} color={colors.white} />
         </Pressable>
-        <AppText variant="title" style={{ flex: 1 }}>Request details</AppText>
+        <AppText variant="title" color={colors.white} style={{ flex: 1, fontWeight: '700' }}>Request details</AppText>
         <View style={[styles.statusBadge, { backgroundColor: tone.bg }]}>
           <View style={[styles.statusDot, { backgroundColor: tone.text }]} />
           <AppText variant="caption" style={{ color: tone.text, fontWeight: '700' }}>
@@ -226,10 +227,10 @@ export default function ApprovalDetail({
         {children}
 
         {error ? (
-          <View style={styles.errorBox}>
+          <ErrorText message={error} style={styles.errorBox}>
             <Ionicons name="alert-circle" size={18} color={colors.errorText} />
             <AppText variant="body" color={colors.errorText} style={{ flex: 1 }}>{error}</AppText>
-          </View>
+          </ErrorText>
         ) : null}
       </ScrollView>
 
@@ -278,12 +279,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.sm,
-    backgroundColor: colors.white,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    marginHorizontal: spacing.md,
+    marginTop: spacing.md,
+    padding: spacing.md,
+    borderRadius: radii.xl,
+    backgroundColor: colors.primary,
     ...shadows.card,
   },
   backBtn: {
@@ -292,7 +292,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.canvas,
+    backgroundColor: 'rgba(255,255,255,0.2)',
   },
   statusBadge: {
     flexDirection: 'row',

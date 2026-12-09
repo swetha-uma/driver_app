@@ -18,6 +18,7 @@ const styles = {
     backgroundColor: colors.white,
   },
   switchLabel: { fontWeight: '700' },
+  switchButtonDisabled: { opacity: 0.6 },
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(15, 27, 61, 0.52)' },
   sheet: {
     padding: spacing.lg,
@@ -61,7 +62,7 @@ const styles = {
  * Switch between schools this Owner account manages — same UX as the Teacher app's
  * Trip/Leave ModeSwitcher, placed next to the Owner's name.
  */
-export default function SchoolSwitcher({ schools, onSelect }) {
+export default function SchoolSwitcher({ schools, onSelect, switching = false }) {
   const [visible, setVisible] = useState(false);
   const animation = useRef(new Animated.Value(0)).current;
 
@@ -81,8 +82,9 @@ export default function SchoolSwitcher({ schools, onSelect }) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Switch school"
+        disabled={switching}
         onPress={() => setVisible(true)}
-        style={styles.switchButton}
+        style={[styles.switchButton, switching && styles.switchButtonDisabled]}
       >
         <AppText variant="caption" color={colors.primary} style={styles.switchLabel}>
           Switch

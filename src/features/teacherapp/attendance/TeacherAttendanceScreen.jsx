@@ -77,7 +77,7 @@ function SummaryPill({ count, label, tone }) {
 }
 
 /** Parent-style attendance: percentage ring + calendar. */
-export default function TeacherAttendanceScreen({ teacherToken, staffName, designation }) {
+export default function TeacherAttendanceScreen({ teacherToken }) {
   const today = new Date();
   const [month, setMonth] = useState(today.getMonth());
   const [year, setYear] = useState(today.getFullYear());
@@ -127,6 +127,19 @@ export default function TeacherAttendanceScreen({ teacherToken, staffName, desig
   );
 
   const days = useMemo(() => getCalendarDays(year, month, records), [year, month, records]);
+  // Why: explicit week rows (not flexWrap) — 7 percentage-width cells can round to
+  // just over 100% on some screen widths, pushing Sunday's cell onto the next row.
+  const weeks = useMemo(() => {
+    const remainder = days.length % 7;
+    const padded = remainder === 0
+      ? days
+      : [...days, ...Array.from({ length: 7 - remainder }, () => null)];
+    const rows = [];
+    for (let i = 0; i < padded.length; i += 7) {
+      rows.push(padded.slice(i, i + 7));
+    }
+    return rows;
+  }, [days]);
   const statusStyles = {
     present: styles.dayPresent,
     absent: styles.dayAbsent,
@@ -153,14 +166,9 @@ export default function TeacherAttendanceScreen({ teacherToken, staffName, desig
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <View style={styles.header}>
         <View style={styles.avatar}>
-          <AppText variant="title" color={colors.white}>{(staffName || 'S').charAt(0)}</AppText>
+          <Ionicons name="calendar-outline" size={22} color={colors.primary} />
         </View>
-        <View style={{ flex: 1 }}>
-          <AppText variant="subtitle" style={{ fontWeight: '700' }}>Attendance</AppText>
-          <AppText variant="caption" color={colors.textSecondary}>
-            {staffName || 'Staff'} · {designation || 'Staff'}
-          </AppText>
-        </View>
+        <AppText variant="title" color={colors.white} style={{ flex: 1, fontWeight: '700' }}>Attendance</AppText>
       </View>
 
       <View style={styles.monthRow}>
@@ -201,34 +209,38 @@ export default function TeacherAttendanceScreen({ teacherToken, staffName, desig
           ))}
         </View>
         <View style={styles.daysGrid}>
-          {days.map((item, index) => {
-            if (!item) return <View key={`e-${index}`} style={styles.dayCell} />;
-            // Why: a school holiday wins over any attendance colour on that date.
-            const isHoliday = Boolean(holidayMap[item.dateKey]);
-            const statusKey = String(item.status || '').trim();
-            return (
-              <View key={item.dateKey} style={styles.dayCell}>
-                {/* Why: perfect circle marker — cell stays square grid slot */}
-                <View
-                  style={[
-                    styles.dayCircle,
-                    isHoliday ? styles.dayHoliday : (statusKey && statusStyles[statusKey]),
-                  ]}
-                >
-                  <AppText
-                    variant="label"
-                    style={
-                      isHoliday
-                        ? styles.dayHolidayText
-                        : (statusKey && statusTextStyles[statusKey]) || undefined
-                    }
-                  >
-                    {item.day}
-                  </AppText>
-                </View>
-              </View>
-            );
-          })}
+          {weeks.map((week, weekIndex) => (
+            <View key={`week-${weekIndex}`} style={styles.weekDaysRow}>
+              {week.map((item, index) => {
+                if (!item) return <View key={`e-${weekIndex}-${index}`} style={styles.dayCell} />;
+                // Why: a school holiday wins over any attendance colour on that date.
+                const isHoliday = Boolean(holidayMap[item.dateKey]);
+                const statusKey = String(item.status || '').trim();
+                return (
+                  <View key={item.dateKey} style={styles.dayCell}>
+                    {/* Why: perfect circle marker — cell stays square grid slot */}
+                    <View
+                      style={[
+                        styles.dayCircle,
+                        isHoliday ? styles.dayHoliday : (statusKey && statusStyles[statusKey]),
+                      ]}
+                    >
+                      <AppText
+                        variant="label"
+                        style={
+                          isHoliday
+                            ? styles.dayHolidayText
+                            : (statusKey && statusTextStyles[statusKey]) || undefined
+                        }
+                      >
+                        {item.day}
+                      </AppText>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          ))}
         </View>
         <View style={styles.legendWrap}>
           {LEGEND.map((item) => (
@@ -262,10 +274,10 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
     marginHorizontal: spacing.md, marginTop: spacing.md, padding: spacing.md,
-    borderRadius: radii.xl, backgroundColor: colors.white, ...shadows.card,
+    borderRadius: radii.xl, backgroundColor: colors.primary, ...shadows.card,
   },
   avatar: {
-    width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary,
+    width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white,
   },
   monthRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.lg },
   monthArrow: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
@@ -305,11 +317,14 @@ const styles = StyleSheet.create({
   calendarCard: { marginHorizontal: spacing.md, padding: spacing.md, borderRadius: radii.xl, backgroundColor: colors.white, ...shadows.card },
   weekRow: { flexDirection: 'row', marginBottom: spacing.sm },
   weekday: { flex: 1, textAlign: 'center', color: colors.textSecondary, fontWeight: '700' },
-  daysGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  daysGrid: {},
+  weekDaysRow: { flexDirection: 'row' },
   dayCell: { width: `${100 / 7}%`, aspectRatio: 1, alignItems: 'center', justifyContent: 'center' },
   dayCircle: {
-    width: 36,
-    height: 36,
+    width: '82%',
+    height: '82%',
+    maxWidth: 36,
+    maxHeight: 36,
     borderRadius: 999,
     overflow: 'hidden',
     alignItems: 'center',

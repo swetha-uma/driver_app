@@ -3,10 +3,12 @@ import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, V
 import { Ionicons } from '@expo/vector-icons';
 
 import AppText from '../../../components/common/AppText';
+import ErrorText from '../../../components/common/ErrorText';
 import {
   fetchTeacherLateNotices,
   fetchTeacherLeaveRequests,
   fetchTeacherNotificationInbox,
+  markTeacherNotificationRead,
 } from '../api/teacherApi';
 import { formatLateDuration } from '../utils/formatLateDuration';
 import { submitDeadlineLine } from '../utils/submitDeadlineLine';
@@ -152,6 +154,9 @@ function buildNoticeItems(leaveRequests, lateNotices, inboxRows) {
       // how long it stays unread.
       actionRequired: Boolean(row.actionRequired)
         && !['READ', 'STOPPED'].includes(String(row.status || '').toUpperCase()),
+      // Why: real server-tracked read state — only inbox rows have one, so a
+      // dedicated Unread section can show exactly which notices were snoozed/missed.
+      unread: !['READ', 'STOPPED'].includes(String(row.status || '').toUpperCase()),
       attendanceDate: row.attendanceDate || null,
       openLate: type === 'LATE_REASON' && Boolean(row.actionRequired),
       deadlineLine: type === 'LATE_REASON' ? submitDeadlineLine(row.submitDeadline) : '',
@@ -214,20 +219,23 @@ function buildNoticeItems(leaveRequests, lateNotices, inboxRows) {
 }
 
 function noticeIcon(item, action) {
-  if (action) return 'time';
-  if (item.filter === 'payroll' || item.kind === 'inbox') return 'cash-outline';
-  if (item.filter === 'late') return 'time';
+  if (action || item.filter === 'late') return 'time';
+  if (item.filter === 'payroll') return 'cash-outline';
   if (item.filter === 'approved') return 'checkmark-circle';
   if (item.filter === 'rejected') return 'close-circle';
   if (item.filter === 'cancelled') return 'ban';
   return 'document-text';
 }
 
-/** One notice row — plain for "Recent", amber-tagged for "Needs your action". */
+/** One notice row — plain for "Recent", amber-tagged for "Needs your action".
+ * Why: every late-attendance notice gets the clock icon in the same amber
+ * used for "Late" on the Attendance screen, whether pending or already submitted.
+ */
 function NoticeRow({ item, action, onPress }) {
   const tone = STATUS_TONE[item.status] || STATUS_TONE.INFO;
-  const iconBg = action ? colors.warningBg : tone.bg;
-  const iconColor = action ? colors.warningText : tone.text;
+  const isLate = item.filter === 'late';
+  const iconBg = action || isLate ? colors.warningBg : tone.bg;
+  const iconColor = action || isLate ? colors.warningText : tone.text;
   return (
     <Pressable style={[styles.card, action && styles.cardAction]} onPress={onPress}>
       {action ? (
@@ -240,9 +248,12 @@ function NoticeRow({ item, action, onPress }) {
           <Ionicons name={noticeIcon(item, action)} size={22} color={iconColor} />
         </View>
         <View style={{ flex: 1 }}>
-          <AppText variant="body" style={styles.noticeTitle}>
-            {item.title}
-          </AppText>
+          <View style={styles.noticeTitleRow}>
+            {item.unread ? <View style={styles.unreadDot} /> : null}
+            <AppText variant="body" style={styles.noticeTitle}>
+              {item.title}
+            </AppText>
+          </View>
           <AppText variant="caption" color={colors.textSecondary}>
             {item.subtitle}
           </AppText>
@@ -258,37 +269,34 @@ function NoticeRow({ item, action, onPress }) {
   );
 }
 
+/** Same compact single-row header as Attendance / Request leave / Settings —
+ * icon avatar + plain title, no name (name only shows on Home and Profile).
+ * Back button only shown on the detail (pushed) view.
+ */
+function NoticeHeaderCard({ onBack }) {
+  return (
+    <View style={styles.header}>
+      {onBack ? (
+        <Pressable onPress={onBack} style={styles.backWhite} hitSlop={8}>
+          <Ionicons name="arrow-back" size={20} color={colors.white} />
+        </Pressable>
+      ) : null}
+      <View style={styles.avatar}>
+        <Ionicons name="notifications-outline" size={22} color={colors.primary} />
+      </View>
+      <AppText variant="title" color={colors.white} style={{ flex: 1, fontWeight: '700' }}>
+        Notice
+      </AppText>
+    </View>
+  );
+}
+
 /** Parent Notices-style detail for one leave/late item. */
-function LeaveMessageDetail({ item, staffName, designation, onBack, onOpenLate }) {
+function LeaveMessageDetail({ item, onBack, onOpenLate }) {
   const tone = STATUS_TONE[item.status] || STATUS_TONE.PENDING;
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.detailContent} showsVerticalScrollIndicator={false}>
-      <View style={styles.header}>
-        <View style={styles.headerTop}>
-          <Pressable onPress={onBack} style={styles.backWhite}>
-            <Ionicons name="arrow-back" size={20} color={colors.white} />
-          </Pressable>
-          <Ionicons name="notifications-outline" size={26} color={colors.white} />
-          <AppText variant="heading" color={colors.white}>
-            Notice
-          </AppText>
-        </View>
-        <View style={styles.staffCard}>
-          <View style={styles.avatar}>
-            <AppText variant="title" color={colors.primary}>
-              {(staffName || 'S').charAt(0)}
-            </AppText>
-          </View>
-          <View style={{ flex: 1 }}>
-            <AppText variant="subtitle" color={colors.white}>
-              {staffName || 'Staff'}
-            </AppText>
-            <AppText variant="caption" color={colors.onPrimaryMuted}>
-              {designation || 'Staff'}
-            </AppText>
-          </View>
-        </View>
-      </View>
+      <NoticeHeaderCard onBack={onBack} />
 
       <View style={styles.detailCard}>
         <View style={[styles.statusBadge, { backgroundColor: tone.bg }]}>
@@ -333,7 +341,7 @@ function LeaveMessageDetail({ item, staffName, designation, onBack, onOpenLate }
 }
 
 /** Notice hub — live leave requests + late reason for this staff only. */
-export default function MyLeavesScreen({ teacherToken, staffName, designation, navigation, onUnreadCountChange }) {
+export default function MyLeavesScreen({ teacherToken, navigation, onUnreadCountChange }) {
   const [filter, setFilter] = useState('all');
   const [selected, setSelected] = useState(null);
   const [items, setItems] = useState([]);
@@ -383,16 +391,38 @@ export default function MyLeavesScreen({ teacherToken, staffName, designation, n
     return items.filter((item) => item.filter === filter);
   }, [filter, items]);
 
-  const actionRows = useMemo(
-    () => rows.filter((item) => item.openLate || item.actionRequired),
+  // Why: "Needs your action" is for late-attendance reasons only — a rejected
+  // leave or a payroll update still needs acking, but it belongs in Recent.
+  const actionRows = useMemo(() => rows.filter((item) => item.openLate), [rows]);
+  // Why: snoozed/missed inbox pushes only ever showed as an aggregate badge count —
+  // list them by name here so staff can tell which ones are still unread.
+  const unreadRows = useMemo(
+    () => rows.filter((item) => item.unread && !item.openLate),
     [rows],
   );
   const recentRows = useMemo(
-    () => rows.filter((item) => !(item.openLate || item.actionRequired)),
+    () => rows.filter((item) => !item.openLate && !item.unread),
     [rows],
   );
 
+  const markInboxRead = useCallback(async (item) => {
+    if (!item?.notificationId) return;
+    // Why: move it out of Unread immediately, don't block opening it on the ack
+    setItems((current) => current.map((row) => (
+      row.id === item.id ? { ...row, unread: false } : row
+    )));
+    try {
+      await markTeacherNotificationRead(teacherToken, item.notificationId);
+    } catch {
+      // Why: best-effort ping — the item still opens, and the next load() resyncs it
+    }
+    load();
+  }, [teacherToken, load]);
+
   function handlePress(item) {
+    if (item.kind === 'inbox' && item.unread) {
+      markInboxRead(item);
+    }
     if (item.openLate) {
       navigation.navigate('LateReason', { attendanceDate: item.attendanceDate });
       return;
@@ -409,8 +439,6 @@ export default function MyLeavesScreen({ teacherToken, staffName, designation, n
     return (
       <LeaveMessageDetail
         item={selected}
-        staffName={staffName}
-        designation={designation}
         onBack={() => setSelected(null)}
         onOpenLate={() => {
           const date = selected?.attendanceDate;
@@ -423,29 +451,7 @@ export default function MyLeavesScreen({ teacherToken, staffName, designation, n
 
   return (
     <View style={styles.screen}>
-      <View style={styles.header}>
-        <View style={styles.headerTop}>
-          <Ionicons name="notifications-outline" size={28} color={colors.white} />
-          <AppText variant="heading" color={colors.white} style={{ flex: 1 }}>
-            Notice
-          </AppText>
-        </View>
-        <View style={styles.staffCard}>
-          <View style={styles.avatar}>
-            <AppText variant="title" color={colors.primary}>
-              {(staffName || 'S').charAt(0)}
-            </AppText>
-          </View>
-          <View style={{ flex: 1 }}>
-            <AppText variant="subtitle" color={colors.white}>
-              {staffName || 'Staff'}
-            </AppText>
-            <AppText variant="caption" color={colors.onPrimaryMuted}>
-              {designation || 'Staff'}
-            </AppText>
-          </View>
-        </View>
-      </View>
+      <NoticeHeaderCard />
 
       <View style={styles.filterWrap}>
         <ScrollView
@@ -485,9 +491,7 @@ export default function MyLeavesScreen({ teacherToken, staffName, designation, n
           refreshControl={<RefreshControl refreshing={false} onRefresh={load} />}
         >
           {error ? (
-            <AppText variant="body" color={colors.errorText} style={{ textAlign: 'center' }}>
-              {error}
-            </AppText>
+            <ErrorText message={error} variant="body" color={colors.errorText} textStyle={{ textAlign: 'center' }} />
           ) : null}
           {actionRows.length > 0 ? (
             <>
@@ -496,6 +500,17 @@ export default function MyLeavesScreen({ teacherToken, staffName, designation, n
               </AppText>
               {actionRows.map((item) => (
                 <NoticeRow key={item.id} item={item} action onPress={() => handlePress(item)} />
+              ))}
+            </>
+          ) : null}
+
+          {unreadRows.length > 0 ? (
+            <>
+              <AppText variant="caption" style={styles.sectionHeading}>
+                Unread
+              </AppText>
+              {unreadRows.map((item) => (
+                <NoticeRow key={item.id} item={item} action={false} onPress={() => handlePress(item)} />
               ))}
             </>
           ) : null}
@@ -530,14 +545,16 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.canvas },
   detailContent: { paddingBottom: spacing.xl, gap: spacing.md },
   header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
     marginHorizontal: spacing.md,
     marginTop: spacing.md,
     padding: spacing.md,
     borderRadius: radii.xl,
     backgroundColor: colors.primary,
-    ...shadows.hero,
+    ...shadows.card,
   },
-  headerTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   backWhite: {
     width: 36,
     height: 36,
@@ -545,15 +562,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.2)',
-  },
-  staffCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginTop: spacing.md,
-    padding: spacing.sm,
-    borderRadius: radii.lg,
-    backgroundColor: colors.heroBadge,
   },
   avatar: {
     width: 44,
@@ -649,6 +657,8 @@ const styles = StyleSheet.create({
   },
   payrollGeneratedText: { fontWeight: '400', color: colors.textPrimary },
   noticeTitle: { fontWeight: '400' },
+  noticeTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  unreadDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary },
   messageBox: {
     marginTop: spacing.sm,
     padding: spacing.md,

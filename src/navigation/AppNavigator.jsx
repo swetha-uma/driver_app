@@ -477,6 +477,7 @@ export default function AppNavigator() {
         staffName={verifiedPage?.driverName}
         designation={verifiedPage?.designation}
         joiningDate={verifiedPage?.joiningDate}
+        employeeCode={verifiedPage?.employeeCode}
         phone={phone || verifiedPage?.phone}
         canTrip={
           Boolean(verifiedPage?.canTrip)

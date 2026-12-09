@@ -4,7 +4,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import AppText from '../../../components/common/AppText';
+import PageLoader from '../components/PageLoader';
 import SchoolSwitcher from '../components/SchoolSwitcher';
+import { getNameInitial } from '../../../utils/nameInitial';
 import TodayLateScreen from './TodayLateScreen';
 import {
   fetchOwnerAdvanceRequests,
@@ -49,6 +51,7 @@ export default function OwnerHomeScreen({ ownerToken, ownerName, onNavigateTab }
   const [schools, setSchools] = useState(cached?.schools ?? []);
   const [todayLate, setTodayLate] = useState(cached?.todayLate ?? []);
   const [showTodayLate, setShowTodayLate] = useState(false);
+  const [switchingSchool, setSwitchingSchool] = useState(false);
 
   const load = useCallback(async () => {
     if (!ownerToken) {
@@ -103,11 +106,14 @@ export default function OwnerHomeScreen({ ownerToken, ownerName, onNavigateTab }
 
   const handleSwitchSchool = useCallback(
     async (schoolId) => {
+      setSwitchingSchool(true);
       try {
         await switchOwnerSchool(ownerToken, schoolId);
         await load();
       } catch {
         // Why: keep the current school selected if the switch fails
+      } finally {
+        setSwitchingSchool(false);
       }
     },
     [ownerToken, load],
@@ -197,7 +203,7 @@ export default function OwnerHomeScreen({ ownerToken, ownerName, onNavigateTab }
         <View style={styles.ownerCard}>
           <View style={styles.avatar}>
             <AppText variant="title" color={colors.primary}>
-              {(ownerName || 'O').trim().charAt(0).toUpperCase()}
+              {getNameInitial(ownerName, 'O')}
             </AppText>
           </View>
           <View style={{ flex: 1 }}>
@@ -205,10 +211,10 @@ export default function OwnerHomeScreen({ ownerToken, ownerName, onNavigateTab }
               {ownerName || 'Owner'}
             </AppText>
             <AppText variant="caption" color={colors.onPrimaryMuted} numberOfLines={1}>
-              {currentSchool?.schoolName || 'Owner'}
+              {switchingSchool ? 'Switching school…' : (currentSchool?.schoolName || 'Owner')}
             </AppText>
           </View>
-          <SchoolSwitcher schools={schools} onSelect={handleSwitchSchool} />
+          <SchoolSwitcher schools={schools} onSelect={handleSwitchSchool} switching={switchingSchool} />
         </View>
 
         <Pressable style={styles.todayLateCard} onPress={() => setShowTodayLate(true)} accessibilityRole="button">
@@ -243,7 +249,9 @@ export default function OwnerHomeScreen({ ownerToken, ownerName, onNavigateTab }
         </Pressable>
       </LinearGradient>
 
-      {pendingItems.length > 0 ? (
+      {switchingSchool ? (
+        <PageLoader icon="swap-horizontal-outline" label="Switching school…" />
+      ) : pendingItems.length > 0 ? (
         <>
           <AppText variant="label" style={styles.sectionLabel}>Needs action</AppText>
           <View style={styles.rowsWrap}>
